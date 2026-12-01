@@ -1,10 +1,12 @@
 # PokéRadar MX corriendo solo en GitHub, sin tu computadora.
+# Cada corrida revisa las tiendas, publica la página y, al final, espera ~7 min y lanza la siguiente
+# (cadena continua ≈ cada 9-10 min). El cron de abajo es solo respaldo por si la cadena se corta.
 # Los tokens van en Settings > Secrets and variables > Actions (nunca en el código).
 # La base de datos se guarda en la caché de Actions (no en git), así tus tokens nunca quedan públicos.
 name: pokeradar
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "7,37 * * * *"     # respaldo: reinicia la cadena si se detuvo
   workflow_dispatch:
     inputs:
       ml_code:
@@ -16,12 +18,13 @@ on:
 concurrency: { group: pokeradar, cancel-in-progress: false }
 permissions:
   contents: read
+  actions: write
   pages: write
   id-token: write
 jobs:
   radar:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 20
     environment:
       name: github-pages
     steps:
@@ -68,3 +71,12 @@ jobs:
         if: always()
         continue-on-error: true
         uses: actions/deploy-pages@v4
+      - name: Programar la siguiente revisión (~10 min)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 420
+          # Si ya hay otra corrida en cola, no duplicar la cadena.
+          queued=$(gh run list -R "$GITHUB_REPOSITORY" -w pokeradar -s queued -L 5 --json databaseId -q 'length')
+          if [ "$queued" = "0" ]; then gh workflow run pokeradar -R "$GITHUB_REPOSITORY" --ref main; fi
