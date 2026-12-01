@@ -85,7 +85,10 @@ def run(r, code):
     ("Pokémon TCG Ultra Premium Collection Charizard", "ultra_premium_collection", "P0"),
     ("Pokemon TCG Booster Bundle Prismatic Evolutions", "booster_bundle", "P1"),
     ("JCC Pokémon Caja de Entrenador Élite Destined Rivals", "elite_trainer_box", "P2"),
-    ("Pokémon TCG 30th Anniversary Blister", "blister", "P0"),   # aniversario sube a P0
+    ("Pokémon TCG 30th Anniversary Blister", "blister", "P3"),   # chico: aunque sea aniversario, no alerta
+    ("Pokémon TCG 30th Celebration Espeon Ultra-Premium Collection", "ultra_premium_collection", "P0"),
+    ("Pokémon TCG 30th Celebration Figure Collection Mewtwo", "collection_box", "P0"),
+    ("JCC Pokémon Megaevolución Delta Reign Colección Blíster de 3 sobres", "blister", "P3"),
 ])
 def test_priority(title, cat, prio):
     assert classify.category_of(title)[0] == cat
