@@ -1,6 +1,7 @@
 """Envío de alertas: Telegram (recomendado para iPhone: push instantáneo, gratis) y correo (SMTP/Gmail)."""
 from __future__ import annotations
 
+import re
 import smtplib
 from email.message import EmailMessage
 
@@ -59,7 +60,10 @@ def dispatch_pending(conn, settings, log=print) -> int:
                 send_telegram(settings, a["message"], a["url"])
             except Exception as exc:
                 ok = False
-                log(f"[alerts] Telegram falló: {exc}")
+                tok = settings.telegram_token or ""
+                ok_fmt = bool(re.fullmatch(r"\d{6,}:[A-Za-z0-9_-]{30,}", tok))
+                log(f"[alerts] Telegram falló: {exc} | token con formato válido: {'sí' if ok_fmt else 'NO'} "
+                    f"(longitud {len(tok)}) | chat_id numérico: {'sí' if (settings.telegram_chat_id or '').lstrip('-').isdigit() else 'NO'}")
         if "email" in ch and a["alert_type"] in EMAIL_TYPES and (a["priority"] in EMAIL_PRIORITIES
                                                                  or a["alert_type"] == "TARGET_PRICE"):
             try:
