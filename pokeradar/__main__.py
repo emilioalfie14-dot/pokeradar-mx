@@ -2,6 +2,7 @@
 
   python -m pokeradar run            # radar continuo (monitores + alertas + reportes)
   python -m pokeradar tick           # una pasada respetando la frecuencia de cada tienda (para cron/GitHub Actions)
+  python -m pokeradar site [carpeta]  # genera la página de estado (index.html)
   python -m pokeradar once           # una sola pasada de todas las tiendas habilitadas
   python -m pokeradar once juguetibici pokemon_news
   python -m pokeradar web            # dashboard en http://localhost:8000
@@ -50,6 +51,13 @@ def main(argv: list[str]) -> int:
         radar.run_forever()
     elif cmd == "tick":
         radar.tick()
+    elif cmd == "site":
+        from pathlib import Path
+        from .present import render_site
+        out = Path(args[0] if args else "site")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "index.html").write_text(render_site(radar.conn, s), encoding="utf-8")
+        print(f"✓ Página generada en {out / 'index.html'}")
     elif cmd == "once":
         codes = args or [c for c, cfg in s.stores.items() if cfg.get("enabled")]
         for c in codes:

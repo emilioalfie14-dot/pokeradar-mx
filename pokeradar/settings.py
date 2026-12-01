@@ -27,6 +27,7 @@ class Settings:
     contact_email: str = "sin-contacto"
     dashboard_token: str | None = None
     public_base_url: str = "http://localhost:8000"
+    site_url: str | None = None
     ml_client_id: str | None = None
     ml_client_secret: str | None = None
     ml_redirect_uri: str | None = None
@@ -70,6 +71,7 @@ def load_settings(config_path: str | Path | None = None, db_path: str | Path | N
         contact_email=os.getenv("CONTACT_EMAIL", "sin-contacto"),
         dashboard_token=os.getenv("DASHBOARD_TOKEN") or None,
         public_base_url=os.getenv("PUBLIC_BASE_URL", "http://localhost:8000"),
+        site_url=os.getenv("SITE_URL") or None,
         ml_client_id=os.getenv("ML_CLIENT_ID") or None,
         ml_client_secret=os.getenv("ML_CLIENT_SECRET") or None,
         ml_redirect_uri=os.getenv("ML_REDIRECT_URI") or None,

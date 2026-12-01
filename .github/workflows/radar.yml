@@ -1,18 +1,29 @@
 # PokéRadar MX corriendo solo en GitHub, sin tu computadora.
-# - Repositorio PÚBLICO: minutos ilimitados gratis -> deja el cron cada 10 min.
-# - Repositorio PRIVADO: 2,000 min/mes gratis -> cambia el cron a "*/30 * * * *".
 # Los tokens van en Settings > Secrets and variables > Actions (nunca en el código).
 # La base de datos se guarda en la caché de Actions (no en git), así tus tokens nunca quedan públicos.
 name: pokeradar
 on:
   schedule:
     - cron: "*/10 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      ml_code:
+        description: "Mercado Libre: código de autorización (TG-...)"
+        required: false
+      ml_store_url:
+        description: "Mercado Libre: URL de una publicación de la tienda oficial de Pokémon"
+        required: false
 concurrency: { group: pokeradar, cancel-in-progress: false }
+permissions:
+  contents: read
+  pages: write
+  id-token: write
 jobs:
   radar:
     runs-on: ubuntu-latest
     timeout-minutes: 9
+    environment:
+      name: github-pages
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,6 +48,9 @@ jobs:
           ML_CLIENT_SECRET: ${{ secrets.ML_CLIENT_SECRET }}
           ML_REDIRECT_URI: ${{ secrets.ML_REDIRECT_URI }}
           ML_REFRESH_TOKEN: ${{ secrets.ML_REFRESH_TOKEN }}
+          ML_AUTH_CODE: ${{ inputs.ml_code }}
+          ML_STORE_URL: ${{ inputs.ml_store_url }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python -m pokeradar tick
       - name: Guardar base de datos
         if: always()
@@ -44,3 +58,13 @@ jobs:
         with:
           path: data/pokeradar.db
           key: radar-db-${{ github.run_id }}
+      - name: Generar página
+        if: always()
+        run: python -m pokeradar site site
+      - uses: actions/upload-pages-artifact@v3
+        if: always()
+        with: { path: site }
+      - name: Publicar página (requiere activar Pages una vez)
+        if: always()
+        continue-on-error: true
+        uses: actions/deploy-pages@v4

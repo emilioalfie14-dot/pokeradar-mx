@@ -8,12 +8,14 @@ from email.message import EmailMessage
 import httpx
 
 from .db import now_iso
+from .present import strip_tags
 
 
 def send_telegram(settings, text: str, url: str | None = None) -> None:
-    payload = {"chat_id": settings.telegram_chat_id, "text": text, "disable_web_page_preview": False}
+    payload = {"chat_id": settings.telegram_chat_id, "text": text, "parse_mode": "HTML",
+               "link_preview_options": {"is_disabled": True}}
     if url:
-        payload["reply_markup"] = {"inline_keyboard": [[{"text": "🔗 Abrir producto", "url": url}]]}
+        payload["reply_markup"] = {"inline_keyboard": [[{"text": "🛒 Abrir en la tienda", "url": url}]]}
     r = httpx.post(f"https://api.telegram.org/bot{settings.telegram_token}/sendMessage", json=payload, timeout=15)
     r.raise_for_status()
 
@@ -23,7 +25,7 @@ def send_email(settings, subject: str, text: str, url: str | None = None) -> Non
     msg["Subject"] = subject
     msg["From"] = settings.smtp_user
     msg["To"] = settings.email_to
-    msg.set_content(text + (f"\n\nENLACE: {url}" if url else ""))
+    msg.set_content(strip_tags(text) + (f"\n\nENLACE: {url}" if url else ""))
     with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as s:
         s.starttls()
         s.login(settings.smtp_user, settings.smtp_password)
@@ -54,7 +56,7 @@ def dispatch_pending(conn, settings, log=print) -> int:
     for a in rows:
         ok = True
         if not ch:
-            log("\n" + a["message"] + (f"\nENLACE: {a['url']}" if a["url"] else "") + "\n")
+            log("\n" + strip_tags(a["message"]) + (f"\nENLACE: {a['url']}" if a["url"] else "") + "\n")
         if "telegram" in ch:
             try:
                 send_telegram(settings, a["message"], a["url"])
@@ -67,7 +69,7 @@ def dispatch_pending(conn, settings, log=print) -> int:
         if "email" in ch and a["alert_type"] in EMAIL_TYPES and (a["priority"] in EMAIL_PRIORITIES
                                                                  or a["alert_type"] == "TARGET_PRICE"):
             try:
-                send_email(settings, a["message"].splitlines()[0], a["message"], a["url"])
+                send_email(settings, "PokéRadar MX — " + strip_tags(a["message"].splitlines()[0]), a["message"], a["url"])
             except Exception as exc:
                 ok = False
                 log(f"[alerts] Email falló: {exc}")

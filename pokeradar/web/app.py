@@ -24,6 +24,8 @@ templates = Jinja2Templates(directory=HERE / "templates")
 AVAIL_ES = {"available": "Disponible", "out_of_stock": "Agotado", "preorder": "Preventa",
             "coming_soon": "Próximamente", "removed": "Retirado", "unknown": "Sin dato"}
 templates.env.filters["avail"] = lambda v: AVAIL_ES.get(v, v)
+from ..present import strip_tags  # noqa: E402
+templates.env.filters["plain"] = strip_tags
 templates.env.filters["money"] = lambda v: "—" if v is None else f"${v:,.0f}"
 
 

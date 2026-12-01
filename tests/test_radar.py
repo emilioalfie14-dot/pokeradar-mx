@@ -184,7 +184,28 @@ def test_shopify_restock_cycle(radar):
     assert av == "removed"
 
     msg = radar.conn.execute("SELECT message FROM alerts WHERE alert_type='RESTOCK'").fetchone()[0]
-    assert "POKÉRADAR MX — RESTOCK DETECTADO" in msg and "Tienda: Juguetibici" in msg and "Prioridad: P2" in msg
+    assert "RESTOCK" in msg and "Juguetibici" in msg and "Venta directa de Juguetibici" in msg and "Elite Trainer Box" in msg
+
+
+def test_small_products_do_not_alert(radar):
+    """Sobres sueltos y blisters (P3) se registran pero NO mandan alerta: solo cajas grandes/especiales."""
+    STATE["shopify"] = [shopify_product(1, "Pokémon TCG Black Bolt Elite Trainer Box", True, "1199.00")]
+    run(radar, "juguetibici")
+    STATE["shopify"] += [shopify_product(7, "Pokémon TCG Sobre individual Black Bolt", True, "99.00"),
+                         shopify_product(8, "Pokémon TCG Destined Rivals Booster Box", True, "3999.00")]
+    run(radar, "juguetibici")
+    msgs = [m[0] for m in radar.conn.execute("SELECT message FROM alerts")]
+    assert len(msgs) == 1 and "Booster Box" in msgs[0]
+
+
+def test_site_and_summary_render(radar):
+    from pokeradar import present
+    STATE["shopify"] = [shopify_product(1, "Pokémon TCG Black Bolt Elite Trainer Box", True, "1199.00")]
+    run(radar, "juguetibici")
+    html = present.render_site(radar.conn, radar.s)
+    assert "Black Bolt Elite Trainer Box" in html and "Juguetibici" in html and "$1,199" in html
+    summ = present.summary_html(radar.conn, "https://x.github.io/pokeradar-mx/")
+    assert "Juguetibici" in summ and "Disponible ahora (1)" in summ
 
 
 # ---------------------------------------------------------------- JSON-LD (para URLs vigiladas)

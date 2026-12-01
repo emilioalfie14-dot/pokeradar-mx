@@ -53,6 +53,9 @@ engine:
   confirm_available: 1
   # Corridas completas sin ver un listado antes de marcarlo como retirado del catálogo.
   missing_runs_to_remove: 2
+  # Solo avisar de cajas grandes y especiales: P0 (aniversario/limitados/UPC), P1 (Booster Box/Bundle),
+  # P2 (ETB, colecciones premium). Sobres sueltos y blisters (P3) no generan alerta.
+  alert_min_priority: P2
 
 stores:
   pokemon_news:
@@ -119,7 +122,7 @@ stores:
     official_domain: mercadolibre.com.mx
     source_type: marketplace
     method: mercadolibre_api
-    enabled: false               # actívalo después de `ml-auth` y `ml-store`
+    enabled: true                # empieza a revisar solo en cuanto autorices Mercado Libre
     interval_seconds: 600
     only_official_store: true    # SOLO la tienda oficial que fijes; nada de revendedores
     official_store_ids: []       # se llena con `python -m pokeradar ml-store <URL>`
