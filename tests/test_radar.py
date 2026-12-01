@@ -187,15 +187,59 @@ def test_shopify_restock_cycle(radar):
     assert "POKÉRADAR MX — RESTOCK DETECTADO" in msg and "Tienda: Juguetibici" in msg and "Prioridad: P2" in msg
 
 
-# ---------------------------------------------------------------- sitemap + JSON-LD (Liverpool)
-def test_sitemap_discovery_and_jsonld(radar):
-    run(radar, "liverpool")
-    row = radar.conn.execute("SELECT * FROM listings").fetchone()
-    assert row["title"] == "Pokémon TCG Flowing Fists Elite Trainer Box"
-    assert row["price"] == 1299.0 and row["availability"] == AVAILABLE and row["gtin"] == "0820650859465"
-    assert row["seller_type"] == "first_party"
-    urls = [r[0] for r in radar.conn.execute("SELECT url FROM watch_urls")]
-    assert len(urls) == 1 and "sarten" not in urls[0]
+# ---------------------------------------------------------------- JSON-LD (para URLs vigiladas)
+def test_jsonld_page_parse(radar):
+    mon = SitemapJsonLdMonitor("liverpool", {"name": "Liverpool"}, radar.client, radar.ctx)
+    obs = mon.parse_page(LIVERPOOL_PDP, "https://www.liverpool.com.mx/tienda/pdp/x/1150000001")
+    assert obs.title == "Pokémon TCG Flowing Fists Elite Trainer Box" and obs.price == 1299.0
+    assert obs.availability == AVAILABLE and obs.gtin == "0820650859465" and obs.seller_type == "first_party"
+
+
+# ---------------------------------------------------------------- formatos reales de las tiendas (1-dic-2026)
+def test_liverpool_records_only_sold_by_liverpool(radar):
+    from pokeradar.monitors.retailers import LiverpoolMonitor, extract_records
+    recs = [
+        {"productId": "1201129512", "title": "Elite Trainer Box TCG Pitch Black", "brand": "POKÉMON",
+         "priceInfo": {"salePrice": 1899, "promoPrice": {"price": 1899}}, "seller": ["Secret Rare Collectibles"]},
+        {"productId": "1209999999", "title": "Pokémon TCG Ascended Heroes Booster Bundle", "brand": "POKÉMON",
+         "priceInfo": {"salePrice": 899, "promoPrice": {"price": 849}}, "seller": ["toysrus", "liverpool"]},
+        {"productId": "1205669881", "title": "Yu-Gi-Oh! TCG Token Box", "brand": "KONAMI", "seller": ["liverpool"]},
+    ]
+    payload = json.dumps('{"records":' + json.dumps(recs) + ',"pageInfo":{"totalRecordCount":3}}')
+    html = f'<script>self.__next_f.push([1,{payload}])</script>'
+    got, total = extract_records(html)
+    assert len(got) == 3 and total == 3
+    mon = LiverpoolMonitor("liverpool", {"name": "Liverpool"}, radar.client, radar.ctx)
+    obs = [o for o in (mon.parse_record(r, "https://www.liverpool.com.mx") for r in got) if o]
+    assert [(o.external_id, o.seller_type) for o in obs] == [("1201129512", "marketplace_seller"), ("1209999999", "first_party")]
+    assert obs[1].price == 849
+
+
+def test_costco_occ_parse(radar):
+    from pokeradar.monitors.retailers import CostcoMonitor
+    mon = CostcoMonitor("costco", {"name": "Costco"}, radar.client, radar.ctx)
+    lego = {"code": "1939205", "name": "LEGO Pokémon, Pikachu y Poké Ball", "price": {"value": 3199.0},
+            "stock": {"stockLevelStatus": "inStock"}, "url": "/x/p/1939205"}
+    etb = {"code": "2000001", "name": "Pokémon TCG Elite Trainer Box Paquete 2 piezas", "price": {"value": 1899.0},
+           "stock": {"stockLevelStatus": "outOfStock"}, "url": "/y/p/2000001"}
+    assert mon.parse_product(lego, "https://www.costco.com.mx") is None          # LEGO no es TCG
+    o = mon.parse_product(etb, "https://www.costco.com.mx")
+    assert o.availability == OUT_OF_STOCK and o.price == 1899.0 and o.url.endswith("/p/2000001")
+
+
+def test_juguetron_vtex_parse(radar):
+    from pokeradar.monitors.retailers import VtexMonitor
+    mon = VtexMonitor("juguetron", {"name": "Juguetron"}, radar.client, radar.ctx)
+    def prod(pid, name, qty):
+        return {"productId": pid, "productName": name, "brand": "Pokémon", "link": f"https://www.juguetron.mx/{pid}/p",
+                "items": [{"itemId": "1", "sellers": [{"sellerId": "1", "sellerName": "legostoresmx", "sellerDefault": True,
+                                                        "commertialOffer": {"Price": 559.0, "AvailableQuantity": qty}}]}]}
+    seen = set()
+    a = mon.parse_product(prod("14150", "Pokémon TCG: Mega Evolution - Ascended Heroes Booster Bundle en Español", 0), "", seen)
+    b = mon.parse_product(prod("15742", "Pokémon TCG:Mega Evolution ME05-Pitch Black Elite Trainer Box en Inglés", 99999), "", seen)
+    c = mon.parse_product(prod("4587", "Pokemon Rompecabezas Edición Especial", 10), "", seen)
+    assert a[0].availability == OUT_OF_STOCK and b[0].availability == AVAILABLE and c == []
+    assert b[0].seller == "Juguetron" and b[0].seller_type == "first_party"
 
 
 def test_cross_store_comparison(radar):

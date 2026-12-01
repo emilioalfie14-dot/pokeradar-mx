@@ -129,7 +129,26 @@ class Radar:
                         self.log(traceback.format_exc(limit=2))
                     self.run_store(code, error=exc)
         alerts.dispatch_pending(self.conn, self.s, self.log)
+        self._hello()
         self._reports()
+
+    def _hello(self) -> None:
+        """Un solo mensaje al encender el radar: confirma que Telegram funciona y qué tiendas responden."""
+        if self.ctx.kv_get("hello_sent") or not alerts.channels(self.s):
+            return
+        rows = self.conn.execute("SELECT s.name, s.monitoring_status, (SELECT COUNT(*) FROM listings l "
+                                 "WHERE l.store_id=s.id) n FROM stores s WHERE s.monitoring_status!='disabled' "
+                                 "ORDER BY s.name").fetchall()
+        if not rows or any(r["monitoring_status"] == "pending" for r in rows):
+            return
+        icon = {"ok": "✅", "error": "⚠️", "blocked": "⛔"}
+        lines = ["POKÉRADAR MX — ENCENDIDO ✅", "", "Ya estoy vigilando. Primera revisión:"]
+        lines += [f"{icon.get(r['monitoring_status'], '•')} {r['name']}: {r['n']} productos" for r in rows]
+        lines += ["", "Desde ahora te aviso de restocks, preventas, productos nuevos y bajas de precio."]
+        self.conn.execute("INSERT INTO alerts(alert_type,priority,message,dedupe_key,timestamp) VALUES(?,?,?,?,?)",
+                          ("HELLO", "P3", "\n".join(lines), "HELLO", now_iso()))
+        alerts.dispatch_pending(self.conn, self.s, self.log)
+        self.ctx.kv_set("hello_sent", True)
 
     def _reports(self) -> None:
         now = datetime.now(MX)

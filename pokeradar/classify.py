@@ -30,7 +30,8 @@ ANNIVERSARY = [r"30th", r"30 aniversario", r"aniversario", r"anniversary", r"cel
                r"edicion limitada", r"limited edition", r"exclusiv"]
 
 TCG_MARKERS = [r"\btcg\b", r"\bjcc\b", r"trading card", r"juego de cartas", r"cartas coleccionables", r"booster",
-               r"elite trainer", r"entrenador elite", r"sobres?\b", r"\betb\b", r"cartas"]
+               r"elite trainer", r"entrenador elite", r"sobres?\b", r"\betb\b", r"cartas", r"\bex\b",
+               r"premium collection", r"collection box", r"\btins?\b", r"battle deck", r"build (&|and) battle"]
 
 NOT_TCG = [r"peluche", r"plush", r"figura", r"funko", r"videojuego", r"nintendo switch", r"lego", r"mega (bloks|construx)",
            r"mochila", r"playera", r"disfraz", r"lonchera", r"pijama", r"protector(es)? de cartas", r"sleeves",

@@ -84,39 +84,35 @@ stores:
     enabled: true
     interval_seconds: 300
     base_url: https://www.juguetron.mx
+    queries: [pokemon]           # su API solo acepta una palabra
 
   liverpool:
     name: Liverpool
     official_domain: liverpool.com.mx
     source_type: retailer
-    method: sitemap_jsonld
+    method: liverpool_search
     enabled: true
-    interval_seconds: 900
-    sitemaps:
-      - https://www.liverpool.com.mx/sitemap/sitemap.xml
-    url_must_contain: [pokemon]
+    interval_seconds: 600
+    queries: ["pokemon tcg", "pokemon elite trainer", "pokemon booster"]
 
   palacio:
     name: El Palacio de Hierro
     official_domain: elpalaciodehierro.com
     source_type: retailer
-    method: sitemap_jsonld
-    enabled: true
-    interval_seconds: 1800
-    sitemaps:
-      - https://www.elpalaciodehierro.com/sitemap.xml
-    url_must_contain: [pokemon]
+    method: manual               # Cloudflare bloquea toda consulta automática (verificado); no se evade
+    enabled: false
+    quick_links:
+      - https://www.elpalaciodehierro.com/buscar?q=pokemon%20tcg
 
   costco:
     name: Costco México
     official_domain: costco.com.mx
     source_type: retailer
-    method: sitemap_jsonld
+    method: costco_occ
     enabled: true
-    interval_seconds: 1800
-    sitemaps:
-      - https://www.costco.com.mx/sitemap.xml
-    url_must_contain: [pokemon]
+    interval_seconds: 600
+    base_site: mexico
+    queries: [pokemon]
 
   mercadolibre:
     name: Mercado Libre México — Tienda oficial Pokémon

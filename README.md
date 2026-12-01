@@ -9,16 +9,17 @@ y bajas de precio, y te avisa por Telegram (iPhone/computadora) y correo. **No c
 **Regla global:** solo cuenta lo vendido directamente por la tienda (o por la tienda oficial de la marca).
 Los revendedores de Marketplace se descartan en todas las tiendas (`only_first_party: true`).
 
-| Fuente | Qué vigila | Cada | Estado |
+| Fuente | Qué vigila (verificado contra el sitio real el 1-dic-2026) | Cada | Estado |
 |---|---|---|---|
 | press.pokemon.com | Anuncios oficiales del JCC (descubre productos nuevos) | 10 min | ✅ |
 | Juguetibici | Todo su catálogo Pokémon TCG (Shopify) | 5 min | ✅ |
-| Juguetron | Búsqueda en su catálogo VTEX, solo vendedor Juguetron | 5 min | ⚠️ verificar 1.ª corrida |
-| Liverpool | Productos nuevos por sitemap + disponibilidad de cada página, solo Liverpool | 15 min | ⚠️ verificar |
-| Palacio de Hierro / Costco | Igual que Liverpool | 30 min | ⚠️ verificar |
-| **Walmart** | Categoría Pokémon TCG + URLs /ip/ que agregues, **solo "vendido por Walmart"** | 30 min | ⚠️ Walmart tiene antibot: si bloquea, el radar lo marca y no insiste |
-| **Mercado Libre** | **Solo la tienda oficial de Pokémon** (por `official_store_id`, no por el nombre) | 10 min | 🔧 requiere `ml-auth` + `ml-store` |
-| **Amazon** | **Solo "vendido por Amazon"** vía Keepa (gratis, alertas a tu mismo Telegram) | Keepa | 🔧 configurar Keepa (abajo) |
+| Juguetron | API de catálogo VTEX, solo vendedor Juguetron, con existencias reales | 5 min | ✅ |
+| Liverpool | Búsqueda del sitio, **solo productos que vende Liverpool** (no Marketplace) | 10 min | ✅ |
+| Costco | API de catálogo de Costco (SAP), con estado de existencias | 10 min | ✅ |
+| **Walmart** | Categoría Pokémon TCG, **solo "vendido por Walmart"** | 30 min | ✅ |
+| **Mercado Libre** | **Solo la tienda oficial de Pokémon** (por `official_store_id`) | 10 min | 🔧 requiere `ml-auth` + `ml-store` |
+| **Amazon** | **Solo "vendido por Amazon"** vía Keepa (gratis, alertas a tu Telegram) | Keepa | 🔧 configurar Keepa |
+| Palacio de Hierro | Cloudflare bloquea cualquier consulta automática; no se evade | — | ⛔ manual (enlace en el dashboard) |
 
 ## Instalación (Mac, Linux o Windows con Python 3.11+)
 

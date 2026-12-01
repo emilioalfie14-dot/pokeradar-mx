@@ -48,54 +48,6 @@ class ShopifyMonitor(Monitor):
         return res
 
 
-# ======================================================================= VTEX
-class VtexMonitor(Monitor):
-    """API pública de catálogo de tiendas VTEX (/api/catalog_system/pub/products/search).
-    Por búsqueda => no recorre todo el catálogo (complete=False)."""
-    method = "vtex"
-
-    def run(self) -> MonitorResult:
-        base = self.cfg["base_url"].rstrip("/")
-        res = MonitorResult(complete=False)
-        seen = set()
-        for kw in self.ctx.keywords():
-            for start in range(0, int(self.cfg.get("max_results", 150)), 50):
-                url = f"{base}/api/catalog_system/pub/products/search"
-                r = self.client.get(url, params={"ft": kw, "_from": start, "_to": start + 49})
-                if r.status_code == 404:
-                    raise RuntimeError("La tienda no expone la API pública de VTEX (404). Usa method: sitemap_jsonld.")
-                r.raise_for_status()
-                items = r.json()
-                for p in items:
-                    res.observations += self._parse_product(p, base, seen)
-                if len(items) < 50:
-                    break
-        return res
-
-    def _parse_product(self, p: dict, base: str, seen: set) -> list[Observation]:
-        title = p.get("productName", "")
-        if not is_pokemon_tcg(f"{title} {p.get('brand', '')}"):
-            return []
-        out = []
-        for it in p.get("items", []):
-            ext = f"{p.get('productId')}:{it.get('itemId')}"
-            if ext in seen:
-                continue
-            seen.add(ext)
-            sellers = it.get("sellers") or [{}]
-            s = next((x for x in sellers if x.get("sellerDefault")), sellers[0])
-            offer = s.get("commertialOffer") or {}
-            avail = AVAILABLE if offer.get("IsAvailable") or (offer.get("AvailableQuantity") or 0) > 0 else OUT_OF_STOCK
-            sid = str(s.get("sellerId", "1"))
-            link = p.get("link") or f"{base}/{p.get('linkText', '')}/p"
-            out.append(Observation(
-                store_code=self.code, external_id=ext, url=link, title=title, availability=avail,
-                price=parse_price(offer.get("Price")) or None, seller=s.get("sellerName") or self.cfg["name"],
-                seller_type="first_party" if sid == "1" else "marketplace_seller",
-                image_url=((it.get("images") or [{}])[0]).get("imageUrl"), gtin=it.get("ean") or None))
-        return out
-
-
 # ======================================================================= Sitemap + JSON-LD
 class SitemapJsonLdMonitor(Monitor):
     """1) Descubre páginas de producto nuevas comparando el sitemap oficial de la tienda.
