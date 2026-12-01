@@ -147,7 +147,9 @@ def sync_stores(conn: sqlite3.Connection, stores_cfg: dict) -> None:
         conn.execute(
             """INSERT INTO stores(code,name,official_domain,source_type,method,monitoring_status,interval_seconds)
                VALUES(?,?,?,?,?,?,?)
-               ON CONFLICT(code) DO UPDATE SET name=excluded.name, official_domain=excluded.official_domain,
+               ON CONFLICT(code) DO UPDATE SET
+                 successful_runs=CASE WHEN stores.method!=excluded.method THEN 0 ELSE stores.successful_runs END,
+                 name=excluded.name, official_domain=excluded.official_domain,
                  source_type=excluded.source_type, method=excluded.method, interval_seconds=excluded.interval_seconds,
                  monitoring_status=CASE WHEN excluded.monitoring_status='disabled' THEN 'disabled'
                                         WHEN stores.monitoring_status='disabled' THEN 'pending'
