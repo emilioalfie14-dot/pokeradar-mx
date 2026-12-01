@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/static/icon.svg">
+<title>PokéRadar MX</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#262a33;--text:#e9eaee;--mute:#8b90a0;--acc:#f4c542;--ok:#3ecf8e;--warn:#ff9f43;--bad:#ff5a4e;--blue:#5aa9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Segoe UI,Roboto,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:5;background:rgba(15,17,21,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 14px 0}
+h1{margin:0 0 8px;font-size:19px;letter-spacing:.2px}h1 span{color:var(--acc)}
+nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+nav a{flex:none;color:var(--mute);text-decoration:none;padding:6px 12px;border-radius:999px;border:1px solid var(--line);font-size:14px}
+nav a.on{color:#111;background:var(--acc);border-color:var(--acc);font-weight:600}
+main{max-width:1100px;margin:0 auto;padding:14px}section{display:none}section.on{display:block}
+h2{font-size:15px;color:var(--mute);text-transform:uppercase;letter-spacing:.6px;margin:20px 0 8px}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}@media(min-width:700px){.kpis{grid-template-columns:repeat(4,1fr)}}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}.kpi b{display:block;font-size:26px}.kpi small{color:var(--mute)}
+.list{display:grid;gap:8px}@media(min-width:900px){.list.two{grid-template-columns:1fr 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;overflow:hidden}
+.card .t{font-weight:600}.card .m{color:var(--mute);font-size:13px}.row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.P0{color:#111;background:var(--bad);border-color:var(--bad);font-weight:700}.P1{color:#111;background:var(--warn);border-color:var(--warn);font-weight:700}.P2{color:var(--acc);border-color:var(--acc)}
+.available{color:var(--ok);border-color:var(--ok)}.preorder{color:var(--blue);border-color:var(--blue)}.out_of_stock,.removed{color:var(--bad);border-color:#5a2a2a}
+.ok{color:var(--ok)}.error,.blocked{color:var(--bad)}.disabled,.pending{color:var(--mute)}
+a{color:var(--acc)}a.btn{color:#111}
+pre{white-space:pre-wrap;margin:6px 0 0;font:13px/1.4 ui-monospace,Menlo,monospace;color:#cfd2da}
+a.btn,button{display:inline-block;background:var(--acc);color:#111;border:0;border-radius:10px;padding:8px 12px;font-weight:600;text-decoration:none;font-size:14px}
+input,select{background:#0c0e12;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:15px;width:100%}
+form.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(min-width:700px){form.filters{grid-template-columns:2fr 1fr 1fr 1fr auto}}
+.price{font-size:18px;font-weight:700}.grade{font-weight:700}
+.empty{color:var(--mute);padding:14px;text-align:center;border:1px dashed var(--line);border-radius:14px}
+svg.spark{width:100%;height:60px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Poké<span>Radar</span> MX</h1>
+  <nav id="tabs">
+    <a href="#inicio">Inicio</a><a href="#tiendas">Tiendas</a><a href="#calendario">Calendario</a>
+    <a href="#catalogo">Catálogo</a><a href="#comparador">Comparador</a><a href="#config">Configuración</a>
+  </nav>
+</header>
+<main>
+
+<section id="inicio">
+  <div class="kpis">
+    <div class="kpi"><b>{{ kpi.available_p0p1 }}</b><small>P0/P1 comprables ahora</small></div>
+    <div class="kpi"><b>{{ kpi.restocks_24h }}</b><small>Restocks 24 h</small></div>
+    <div class="kpi"><b>{{ kpi.new_24h }}</b><small>Nuevos / preventas 24 h</small></div>
+    <div class="kpi"><b>{{ kpi.products }}</b><small>Productos en catálogo</small></div>
+  </div>
+
+  <h2>Disponibles ahora (P0–P2)</h2>
+  <div class="list two">
+  {% set shown = namespace(n=0) %}
+  {% for l in listings if l.availability in ('available','preorder') and l.priority in ('P0','P1','P2') %}
+    {% set shown.n = shown.n + 1 %}
+    <div class="card"><div class="row"><span class="t">{{ l.title }}</span><span class="pill {{ l.priority }}">{{ l.priority }}</span></div>
+      <div class="row"><span class="price">{{ l.price|money }}</span><span class="pill {{ l.availability }}">{{ l.availability|avail }}</span></div>
+      <div class="row m"><span>{{ l.store_name }} · {{ l.seller or '' }} · vendedor <span class="grade">{{ l.seller_grade }}</span></span><a class="btn" href="{{ l.url }}" target="_blank" rel="noopener">Abrir</a></div></div>
+  {% endfor %}
+  {% if shown.n == 0 %}<div class="empty">Nada de P0–P2 disponible en este momento.</div>{% endif %}
+  </div>
+
+  <h2>Alertas recientes</h2>
+  <div class="list">
+  {% for a in alerts %}
+    <div class="card"><div class="row"><span class="m">{{ a.timestamp[:16].replace('T',' ') }} UTC · {{ a.store_name or '' }}</span>{% if a.priority %}<span class="pill {{ a.priority }}">{{ a.priority }}</span>{% endif %}</div>
+      <pre>{{ a.message }}</pre>{% if a.url %}<p><a class="btn" href="{{ a.url }}" target="_blank" rel="noopener">Abrir producto</a></p>{% endif %}</div>
+  {% else %}<div class="empty">Sin alertas todavía. La primera pasada de cada tienda solo registra el estado actual.</div>{% endfor %}
+  </div>
+</section>
+
+<section id="tiendas">
+  <h2>Estado de fuentes</h2>
+  <div class="list two">
+  {% for s in stores %}
+    <div class="card"><div class="row"><span class="t">{{ s.name }}</span><span class="pill {{ s.monitoring_status }}">{{ s.monitoring_status }}</span></div>
+      <div class="m">{{ s.official_domain }} · método: {{ s.method }} · cada {{ (s.interval_seconds/60)|round|int }} min</div>
+      <div class="m">Listados: {{ s.n }} · comprables: {{ s.n_av }} · última revisión: {{ (s.last_run_at or '—')[:16].replace('T',' ') }}</div>
+      {% if s.last_error %}<div class="m error">{{ s.last_error }}</div>{% endif %}
+      {% if quick_links.get(s.code) %}<p class="m">Sin método automático autorizado. Revisión manual:
+        {% for u in quick_links[s.code] %}<a class="btn" href="{{ u }}" target="_blank" rel="noopener">Abrir</a>{% endfor %}</p>{% endif %}
+      <p><a href="/?store={{ s.code }}#catalogo">Ver productos →</a></p></div>
+  {% endfor %}
+  </div>
+</section>
+
+<section id="calendario">
+  <h2>Productos anunciados (aún no vistos en tiendas)</h2>
+  <div class="list two">
+  {% for p in upcoming %}
+    <div class="card"><div class="row"><span class="t">{{ p.name }}</span><span class="pill {{ p.priority }}">{{ p.priority }}</span></div>
+      <div class="m">Lanzamiento oficial: {{ p.official_release_date or 'por confirmar' }}</div></div>
+  {% else %}<div class="empty">Sin productos anunciados pendientes.</div>{% endfor %}
+  </div>
+  <h2>Comunicados oficiales de JCC Pokémon</h2>
+  <div class="list">
+  {% for a in announcements %}
+    <div class="card"><div class="t">{{ a.title }}</div>
+      <div class="m">{% if a.expansion %}Expansión: {{ a.expansion }} · {% endif %}Anuncio: {{ a.announcement_date or '—' }} · Lanzamiento: {{ a.release_date or '—' }}</div>
+      <p><a href="{{ a.official_url }}" target="_blank" rel="noopener">Ver comunicado oficial →</a></p></div>
+  {% else %}<div class="empty">Aún no se han leído comunicados.</div>{% endfor %}
+  </div>
+</section>
+
+<section id="catalogo">
+  <form class="filters" method="get" action="/">
+    <input name="search" placeholder="Buscar producto…" value="{{ f.search or '' }}">
+    <select name="store"><option value="">Todas las tiendas</option>{% for c,n in store_names.items() %}<option value="{{c}}" {{ 'selected' if f.store==c }}>{{n}}</option>{% endfor %}</select>
+    <select name="prio"><option value="">Prioridad</option>{% for p in ['P0','P1','P2','P3'] %}<option {{ 'selected' if f.prio==p }}>{{p}}</option>{% endfor %}</select>
+    <select name="avail"><option value="">Disponibilidad</option>{% for k in ['available','preorder','out_of_stock','removed','unknown'] %}<option value="{{k}}" {{ 'selected' if f.avail==k }}>{{ k|avail }}</option>{% endfor %}</select>
+    <button>Filtrar</button>
+  </form>
+  <h2>{{ listings|length }} listados</h2>
+  <div class="list two">
+  {% for l in listings %}
+    <div class="card"><div class="row"><span class="t">{{ l.title }}</span><span class="pill {{ l.priority }}">{{ l.priority }}</span></div>
+      <div class="row"><span class="price">{{ l.price|money }}</span><span class="pill {{ l.availability }}">{{ l.availability|avail }}</span></div>
+      <div class="m">{{ l.store_name }} · vendedor {{ l.seller or '—' }} ({{ l.seller_grade }}) · revisado {{ l.last_checked[:16].replace('T',' ') }}</div>
+      <div class="row"><a href="#" onclick="showHist({{ l.pid }},this);return false">Historial</a><a class="btn" href="{{ l.url }}" target="_blank" rel="noopener">Abrir</a></div>
+      <div class="hist"></div></div>
+  {% else %}<div class="empty">Sin listados con esos filtros.</div>{% endfor %}
+  </div>
+</section>
+
+<section id="comparador">
+  <h2>Mismo producto en varias tiendas</h2>
+  <div class="list two">
+  {% for c in compare %}
+    <div class="card"><div class="row"><span class="t">{{ c.name }}</span><span class="pill {{ c.priority }}">{{ c.priority }}</span></div>
+      <div class="m">{{ c.n }} tienda(s) · comprables: {{ c.buyable }} · mín {{ c.min_p|money }} · máx {{ c.max_p|money }} · prom {{ c.avg_p|money }}{% if c.n > 1 %} · diferencia {{ (c.max_p - c.min_p)|money }}{% endif %}</div>
+      <form method="post" action="/product/{{ c.id }}" class="row" style="margin-top:8px">
+        <input name="target_price" placeholder="Precio objetivo MXN" value="{{ c.target_price or '' }}" style="flex:1">
+        <select name="priority" style="width:80px">{% for p in ['P0','P1','P2','P3'] %}<option {{ 'selected' if c.priority==p }}>{{p}}</option>{% endfor %}</select>
+        <label class="m"><input type="checkbox" name="favorite" value="1" style="width:auto"> ★</label>
+        <button>Guardar</button></form>
+      <div class="row"><a href="#" onclick="showHist({{ c.id }},this);return false">Ver tiendas e historial</a></div><div class="hist"></div></div>
+  {% else %}<div class="empty">El comparador se llena cuando el mismo producto aparece con precio.</div>{% endfor %}
+  </div>
+</section>
+
+<section id="config">
+  <h2>Vigilar una URL oficial</h2>
+  <div class="card"><form method="post" action="/watch" class="row">
+    <input name="url" placeholder="https://www.liverpool.com.mx/tienda/pdp/..." required style="flex:1"><button>Vigilar</button></form>
+    <p class="m">Solo se aceptan dominios oficiales de la lista blanca. Para Mercado Libre pega la URL de la publicación o del producto de catálogo (/p/MLM…).</p></div>
+  <h2>Frecuencias, tiendas y notificaciones</h2>
+  <div class="card m">Se editan en <code>config/sources.yaml</code> (frecuencia por tienda, tiendas activas, palabras clave, umbrales anti falsos positivos) y en <code>.env</code> (Telegram, correo). Precios objetivo, prioridades y favoritos se editan en el Comparador.</div>
+</section>
+</main>
+
+<script>
+const tabs=[...document.querySelectorAll('#tabs a')];
+function show(){const id=(location.hash||'#inicio').slice(1);document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));tabs.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+id));}
+addEventListener('hashchange',show);show();
+const AV={available:'Disponible',out_of_stock:'Agotado',preorder:'Preventa',coming_soon:'Próximamente',removed:'Retirado',unknown:'Sin dato'};
+function spark(pts){if(pts.length<2)return '';const v=pts.map(p=>p.price),mn=Math.min(...v),mx=Math.max(...v),r=(mx-mn)||1;
+ const d=v.map((y,i)=>`${(i/(v.length-1)*300).toFixed(1)},${(55-(y-mn)/r*50).toFixed(1)}`).join(' ');
+ return `<svg class="spark" viewBox="0 0 300 60" preserveAspectRatio="none"><polyline fill="none" stroke="#f4c542" stroke-width="2" points="${d}"/></svg><div class="m">mín $${mn.toLocaleString()} · máx $${mx.toLocaleString()} · ${v.length} cambios</div>`;}
+async function showHist(pid,el){const box=el.closest('.card').querySelector('.hist');if(box.innerHTML){box.innerHTML='';return;}
+ const r=await fetch('/api/product/'+pid);const j=await r.json();
+ box.innerHTML=j.listings.map(l=>`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><div class="row"><b>${l.store}</b><span class="pill ${l.availability}">${AV[l.availability]||l.availability}</span></div>
+ <div class="m">${l.price?('$'+l.price.toLocaleString()):'—'}${l.shipping_cost===0?' · envío gratis':''} · vendedor ${l.seller||'—'} (${l.seller_grade||'—'}) · <a href="${l.url}" target="_blank" rel="noopener">abrir</a></div>
+ ${spark(l.prices)}<div class="m">Disponibilidad: ${l.stock.slice(-6).map(s=>(AV[s.availability]||s.availability)+' '+s.timestamp.slice(5,16).replace('T',' ')).join(' → ')}</div></div>`).join('');}
+</script>
+</body>
+</html>

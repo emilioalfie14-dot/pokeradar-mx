@@ -1,0 +1,14 @@
+# Copiar a /etc/systemd/system/ y ajustar User y rutas.
+[Unit]
+Description=PokeRadar MX - radar
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/pokeradar-mx
+ExecStart=/home/ubuntu/pokeradar-mx/.venv/bin/python -m pokeradar run
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

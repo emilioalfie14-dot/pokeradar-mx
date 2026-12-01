@@ -1,0 +1,12 @@
+[Unit]
+Description=PokeRadar MX - dashboard
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/pokeradar-mx
+ExecStart=/home/ubuntu/pokeradar-mx/.venv/bin/python -m pokeradar web 8000
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

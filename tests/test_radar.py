@@ -1,0 +1,268 @@
+"""Pruebas end-to-end con respuestas simuladas (no tocan las tiendas reales)."""
+import json
+
+import httpx
+import pytest
+
+from pokeradar import classify
+from pokeradar.http import DomainNotAllowed, RobotsDisallowed, SafeClient, SourceBlocked
+from pokeradar.models import AVAILABLE, OUT_OF_STOCK, MonitorResult, Observation
+from pokeradar.monitors.pokemon_news import PokemonNewsMonitor, expansion_from, release_date_from
+from pokeradar.monitors.stores import SitemapJsonLdMonitor
+from pokeradar.scheduler import Radar
+from pokeradar.settings import load_settings
+
+# ---------------------------------------------------------------- fixtures de red simulada
+STATE = {"shopify": [], "robots": "User-agent: *\nDisallow: /checkout\n"}
+
+PRESS_INDEX = """<html><body>
+<div class="item"><span>19/11/2026</span><a href="/es-MX/releases/Mega-Evolucion-Z-Flowing-Fists">Los Pokémon Megaevolución Z debutan en la expansión Mega Evolution—Flowing Fists de JCC Pokémon</a></div>
+<div class="item"><span>23/11/2026</span><a href="/es-MX/releases/Desfile-Macys">Pikachu y Eevee en el desfile de Macy's</a></div>
+</body></html>"""
+PRESS_RELEASE = """<html><body><h1>Los Pokémon Megaevolución Z debutan en la expansión Mega Evolution—Flowing Fists de JCC Pokémon</h1>
+<p>La expansión estará disponible a partir del 22 de enero de 2027 en tiendas participantes. Incluye Elite Trainer Box,
+Booster Bundle, Booster Display Box y blisters de tres sobres.</p></body></html>"""
+
+LIVERPOOL_PDP = """<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Product",
+"name":"Pokémon TCG Flowing Fists Elite Trainer Box","sku":"1150000001","gtin13":"0820650859465",
+"offers":{"@type":"Offer","price":"1299.00","priceCurrency":"MXN","availability":"https://schema.org/InStock",
+"seller":{"@type":"Organization","name":"Liverpool"}}}</script></head><body></body></html>"""
+
+
+def shopify_product(pid, title, available, price):
+    return {"id": pid, "title": title, "handle": f"p{pid}", "vendor": "Pokémon", "product_type": "Cartas",
+            "images": [{"src": "https://cdn/x.jpg"}],
+            "variants": [{"id": pid * 10, "title": "Default Title", "price": price, "available": available, "sku": f"S{pid}"}]}
+
+
+def handler(request: httpx.Request) -> httpx.Response:
+    u = str(request.url)
+    if u.endswith("/robots.txt"):
+        return httpx.Response(200, text=STATE["robots"])
+    if "press.pokemon.com" in u and "/releases/" in u:
+        return httpx.Response(200, text=PRESS_RELEASE, headers={"content-type": "text/html"})
+    if "press.pokemon.com" in u:
+        return httpx.Response(200, text=PRESS_INDEX, headers={"content-type": "text/html"})
+    if "juguetibici.com/products.json" in u:
+        page = request.url.params.get("page")
+        return httpx.Response(200, json={"products": STATE["shopify"] if page == "1" else []})
+    if "liverpool.com.mx/sitemap" in u:
+        xml = ('<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+               '<url><loc>https://www.liverpool.com.mx/tienda/pdp/pokemon-tcg-flowing-fists-etb/1150000001</loc></url>'
+               '<url><loc>https://www.liverpool.com.mx/tienda/pdp/sarten-teflon/999</loc></url></urlset>')
+        return httpx.Response(200, text=xml, headers={"content-type": "application/xml"})
+    if "liverpool.com.mx/tienda/pdp/pokemon" in u:
+        return httpx.Response(200, text=LIVERPOOL_PDP, headers={"content-type": "text/html"})
+    if "blocked.costco.com.mx" in u:
+        return httpx.Response(403, text="Access Denied")
+    return httpx.Response(404)
+
+
+@pytest.fixture
+def radar(tmp_path, monkeypatch):
+    for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SMTP_HOST"):
+        monkeypatch.delenv(k, raising=False)
+    s = load_settings(db_path=tmp_path / "t.db")
+    for code in s.stores:
+        s.stores[code]["enabled"] = code in ("pokemon_news", "juguetibici", "liverpool")
+    STATE["shopify"] = []
+    r = Radar(s, log=lambda *a: None, transport=httpx.MockTransport(handler))
+    r.client.min_interval = 0
+    r.client._robots.clear()
+    return r
+
+
+def alerts(r):
+    return [a["alert_type"] for a in r.conn.execute("SELECT alert_type FROM alerts ORDER BY id")]
+
+
+def run(r, code):
+    return r.run_store(code, result=r._fetch(code))
+
+
+# ---------------------------------------------------------------- clasificación
+@pytest.mark.parametrize("title,cat,prio", [
+    ("Pokémon TCG Ultra Premium Collection Charizard", "ultra_premium_collection", "P0"),
+    ("Pokemon TCG Booster Bundle Prismatic Evolutions", "booster_bundle", "P1"),
+    ("JCC Pokémon Caja de Entrenador Élite Destined Rivals", "elite_trainer_box", "P2"),
+    ("Pokémon TCG 30th Anniversary Blister", "blister", "P0"),   # aniversario sube a P0
+])
+def test_priority(title, cat, prio):
+    assert classify.category_of(title)[0] == cat
+    assert classify.priority_of(title) == prio
+
+
+def test_not_tcg():
+    assert not classify.is_pokemon_tcg("Peluche Pokémon Pikachu 30 cm")
+    assert not classify.is_pokemon_tcg("Nintendo Switch Pokémon Legends Z-A videojuego")
+    assert classify.is_pokemon_tcg("Pokémon TCG: Elite Trainer Box Black Bolt")
+
+
+def test_match_key_groups_same_product_but_not_lookalikes():
+    exps = ["Mega Evolution", "Mega Evolution—Delta Reign", "Black Bolt", "White Flare"]
+    a = classify.match_key("Pokémon TCG Mega Evolution—Delta Reign Elite Trainer Box", exps)
+    b = classify.match_key("JCC Pokemon Delta Reign Elite Trainer Box (Inglés)", exps)
+    c = classify.match_key("Pokémon TCG Delta Reign Booster Bundle", exps)
+    d = classify.match_key("Pokémon TCG White Flare Elite Trainer Box", exps)
+    assert a == b and a != c and a != d
+
+
+def test_seller_grades():
+    assert classify.grade_seller("first_party", {}, 1000)[0] == "B"
+    assert classify.grade_seller("marketplace_seller", {"power_seller_status": "platinum", "transactions_completed": 5000}, 1000)[0] == "C"
+    assert classify.grade_seller("marketplace_seller", {"transactions_completed": 2}, 1000)[0] == "E"
+    assert classify.grade_seller("marketplace_seller", {}, 300, [1000, 1100, 1050])[0] == "E"   # precio sospechoso
+
+
+# ---------------------------------------------------------------- seguridad
+def test_whitelist_and_robots():
+    c = SafeClient("UA", ["juguetibici.com", "costco.com.mx"], min_interval=0, transport=httpx.MockTransport(handler))
+    with pytest.raises(DomainNotAllowed):
+        c.get("https://juguetibici.com.fake-store.xyz/products.json")
+    with pytest.raises(DomainNotAllowed):
+        c.get("http://juguetibici.com/products.json")         # sin HTTPS
+    with pytest.raises(RobotsDisallowed):
+        c.get("https://juguetibici.com/checkout")
+    with pytest.raises(SourceBlocked):
+        c.get("https://blocked.costco.com.mx/x")
+
+
+# ---------------------------------------------------------------- noticias oficiales
+def test_news_parsing():
+    assert expansion_from("debutan en la expansión Mega Evolution—Flowing Fists de JCC") == "Mega Evolution—Flowing Fists"
+    assert release_date_from("La expansión estará disponible a partir del 22 de enero de 2027") == "2027-01-22"
+
+
+def test_news_creates_announced_products_and_alerts(radar):
+    run(radar, "pokemon_news")                       # bootstrap: guarda sin alertar
+    assert alerts(radar) == []
+    ann = radar.conn.execute("SELECT * FROM official_announcements").fetchall()
+    assert len(ann) == 1                             # el desfile de Macy's se descarta (no es TCG)
+    assert ann[0]["expansion"] == "Mega Evolution—Flowing Fists" and ann[0]["release_date"] == "2027-01-22"
+    names = {r["name"] for r in radar.conn.execute("SELECT name FROM products WHERE status='announced'")}
+    assert "Pokémon TCG Flowing Fists Elite Trainer Box" in names and "Pokémon TCG Flowing Fists Booster Bundle" in names
+    assert "pokemon Flowing Fists" in radar.ctx.keywords()     # las tiendas empiezan a buscar la expansión
+
+
+# ---------------------------------------------------------------- tienda Shopify: ciclo completo
+def test_shopify_restock_cycle(radar):
+    STATE["shopify"] = [shopify_product(1, "Pokémon TCG Black Bolt Elite Trainer Box", False, "1199.00"),
+                        shopify_product(2, "Peluche Pokémon Snorlax", True, "499.00")]
+    run(radar, "juguetibici")                                     # bootstrap
+    assert radar.conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0] == 1   # el peluche no entra
+    assert alerts(radar) == []
+
+    STATE["shopify"].append(shopify_product(3, "Pokémon TCG Ascended Heroes Booster Bundle", True, "899.00"))
+    run(radar, "juguetibici")
+    assert alerts(radar) == ["NEW_LISTING"]
+
+    STATE["shopify"][0]["variants"][0]["available"] = True        # restock
+    run(radar, "juguetibici")
+    assert alerts(radar)[-1] == "RESTOCK"
+    run(radar, "juguetibici")                                     # sin cambios => sin alerta repetida
+    assert alerts(radar).count("RESTOCK") == 1
+
+    # Falso positivo: un solo "agotado" no se confirma; con confirm_out_of_stock=2 se necesitan dos.
+    STATE["shopify"][0]["variants"][0]["available"] = False
+    run(radar, "juguetibici")
+    av = radar.conn.execute("SELECT availability FROM listings WHERE external_id='1:10'").fetchone()[0]
+    assert av == AVAILABLE
+    STATE["shopify"][0]["variants"][0]["available"] = True
+    run(radar, "juguetibici")
+    assert alerts(radar).count("RESTOCK") == 1                    # el parpadeo no generó alerta
+
+    # Precio objetivo + baja de precio
+    radar.conn.execute("UPDATE products SET target_price=850 WHERE name LIKE '%Ascended Heroes%'")
+    STATE["shopify"][2]["variants"][0]["price"] = "799.00"
+    run(radar, "juguetibici")
+    assert "PRICE_DROP" in alerts(radar) and "TARGET_PRICE" in alerts(radar)
+
+    # Producto retirado del catálogo (Costco-style): 2 corridas completas sin verlo
+    del STATE["shopify"][2]
+    run(radar, "juguetibici"); run(radar, "juguetibici")
+    av = radar.conn.execute("SELECT availability FROM listings WHERE external_id='3:30'").fetchone()[0]
+    assert av == "removed"
+
+    msg = radar.conn.execute("SELECT message FROM alerts WHERE alert_type='RESTOCK'").fetchone()[0]
+    assert "POKÉRADAR MX — RESTOCK DETECTADO" in msg and "Tienda: Juguetibici" in msg and "Prioridad: P2" in msg
+
+
+# ---------------------------------------------------------------- sitemap + JSON-LD (Liverpool)
+def test_sitemap_discovery_and_jsonld(radar):
+    run(radar, "liverpool")
+    row = radar.conn.execute("SELECT * FROM listings").fetchone()
+    assert row["title"] == "Pokémon TCG Flowing Fists Elite Trainer Box"
+    assert row["price"] == 1299.0 and row["availability"] == AVAILABLE and row["gtin"] == "0820650859465"
+    assert row["seller_type"] == "first_party"
+    urls = [r[0] for r in radar.conn.execute("SELECT url FROM watch_urls")]
+    assert len(urls) == 1 and "sarten" not in urls[0]
+
+
+def test_cross_store_comparison(radar):
+    """El mismo producto en dos tiendas cae en el mismo registro de products (para el comparador)."""
+    radar.engine.process("juguetibici", MonitorResult(observations=[Observation(
+        "juguetibici", "a", "https://juguetibici.com/products/a", "Pokémon TCG Delta Reign Elite Trainer Box",
+        AVAILABLE, 1199.0, seller_type="first_party")]))
+    radar.engine.process("liverpool", MonitorResult(observations=[Observation(
+        "liverpool", "b", "https://www.liverpool.com.mx/b", "JCC Pokémon Mega Evolution—Delta Reign Elite Trainer Box",
+        OUT_OF_STOCK, 1299.0, seller_type="first_party")]))
+    assert radar.conn.execute("SELECT COUNT(DISTINCT product_id) FROM listings").fetchone()[0] == 1
+
+
+# ---------------------------------------------------------------- venta directa únicamente
+WALMART_NEXT = {"props": {"pageProps": {"initialData": {"searchResult": {"itemStacks": [{"items": [
+    {"usItemId": "100", "name": "Pokémon TCG Ascended Heroes Booster Bundle", "canonicalUrl": "/ip/pokemon-bb/100",
+     "sellerName": "Walmart", "availabilityStatusV2": {"value": "IN_STOCK"}, "priceInfo": {"currentPrice": {"price": 899}}},
+    {"usItemId": "101", "name": "Pokémon TCG Ascended Heroes Booster Bundle", "canonicalUrl": "/ip/pokemon-bb-rev/101",
+     "sellerName": "Coleccionables El Primo", "availabilityStatusV2": {"value": "IN_STOCK"}, "priceInfo": {"currentPrice": {"price": 1899}}},
+    {"usItemId": "102", "name": "Pokémon TCG Black Bolt Elite Trainer Box", "canonicalUrl": "/ip/pokemon-etb/102",
+     "sellerName": "Walmart", "availabilityStatusV2": {"value": "OUT_OF_STOCK"}, "priceInfo": {"currentPrice": {"price": 1299}}},
+    {"usItemId": "103", "name": "Peluche Pokémon Pikachu", "canonicalUrl": "/ip/peluche/103", "sellerName": "Walmart"},
+]}]}}}}}
+ML_ITEMS = {
+    "MLM1": {"id": "MLM1", "title": "Pokémon TCG Ascended Heroes Elite Trainer Box", "price": 1399, "status": "active",
+             "available_quantity": 5, "official_store_id": 4321, "seller_id": 9, "permalink": "https://articulo.mercadolibre.com.mx/MLM-1"},
+    "MLM2": {"id": "MLM2", "title": "Pokémon TCG Ascended Heroes Elite Trainer Box", "price": 2500, "status": "active",
+             "available_quantity": 2, "official_store_id": None, "seller_id": 8, "permalink": "https://articulo.mercadolibre.com.mx/MLM-2"},
+}
+
+
+def handler2(request: httpx.Request) -> httpx.Response:
+    u = str(request.url)
+    if u.endswith("/robots.txt"):
+        return httpx.Response(200, text="User-agent: *\nDisallow: /search\n")
+    if "walmart.com.mx/c/" in u:
+        html = f'<html><script id="__NEXT_DATA__" type="application/json">{json.dumps(WALMART_NEXT)}</script></html>'
+        return httpx.Response(200, text=html, headers={"content-type": "text/html"})
+    if "api.mercadolibre.com/sites/MLM/search" in u:
+        return httpx.Response(200, json={"results": [{"id": "MLM1"}, {"id": "MLM2"}]})
+    if "api.mercadolibre.com/items" in u:
+        ids = request.url.params.get("ids", "").split(",")
+        return httpx.Response(200, json=[{"code": 200, "body": ML_ITEMS[i]} for i in ids if i in ML_ITEMS])
+    if "api.mercadolibre.com/users/" in u:
+        return httpx.Response(200, json={"nickname": "POKEMON_OFICIAL"})
+    return handler(request)
+
+
+def test_walmart_only_sold_by_walmart(radar):
+    radar.client._client._transport = httpx.MockTransport(handler2)
+    radar.s.stores["walmart"]["enabled"] = True
+    run(radar, "walmart")
+    rows = {r["external_id"]: r for r in radar.conn.execute("SELECT * FROM listings")}
+    assert set(rows) == {"100", "102"}                      # sin revendedor (101) ni peluche (103)
+    assert rows["100"]["availability"] == AVAILABLE and rows["100"]["price"] == 899
+    assert rows["102"]["availability"] == OUT_OF_STOCK
+
+
+def test_mercadolibre_only_official_store(radar):
+    import time as _t
+    radar.client._client._transport = httpx.MockTransport(handler2)
+    radar.ctx.kv_set("ml_token", {"access_token": "x", "refresh_token": "y", "expires_at": _t.time() + 3600})
+    with pytest.raises(RuntimeError):                       # sin tienda oficial fijada, no corre
+        radar._fetch("mercadolibre")
+    radar.ctx.kv_set("ml_official_store_ids", [4321])
+    run(radar, "mercadolibre")
+    rows = [r["external_id"] for r in radar.conn.execute("SELECT external_id FROM listings")]
+    assert rows == ["MLM1"]                                 # el revendedor a $2,500 queda fuera
+    grade = radar.conn.execute("SELECT seller_grade FROM listings").fetchone()[0]
+    assert grade == "A"

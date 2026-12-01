@@ -1,0 +1,149 @@
+# PokéRadar MX — configuración de fuentes
+# Cada tienda se monitorea SOLO con el método indicado en `method`.
+# Si una tienda no tiene método autorizado, queda en `manual` (solo enlaces rápidos en el dashboard).
+
+user_agent: "PokeRadarMX/0.1 (monitor personal de inventario; contacto: {contact_email})"
+
+# Lista blanca: ningún request sale hacia un dominio fuera de esta lista.
+allowed_domains:
+  - walmart.com.mx
+  - mercadolibre.com.mx
+  - api.mercadolibre.com
+  - amazon.com.mx
+  - juguetron.mx
+  - liverpool.com.mx
+  - juguetibici.com
+  - elpalaciodehierro.com
+  - costco.com.mx
+  - pokemon.com
+  - press.pokemon.com
+
+# Solo productos vendidos directamente por la tienda (o por la tienda oficial de la marca).
+# Revendedores de Marketplace se descartan en TODAS las tiendas.
+only_first_party: true
+
+# Palabras base para buscar productos TCG (se agregan automáticamente las expansiones anunciadas).
+search_keywords:
+  - pokemon tcg
+  - pokemon booster
+  - pokemon elite trainer
+  - pokemon cartas
+
+# Expansiones conocidas para clasificar títulos (el monitor de noticias agrega nuevas solas).
+seed_expansions:
+  - Mega Evolution
+  - Delta Reign
+  - Flowing Fists
+  - Phantasmal Flames
+  - Ascended Heroes
+  - Prismatic Evolutions
+  - Journey Together
+  - Destined Rivals
+  - Black Bolt
+  - White Flare
+
+engine:
+  # Bajas de precio menores a esto no generan alerta (salvo precio objetivo).
+  price_drop_alert_pct: 5
+  # Ventana para no repetir la misma alerta (minutos).
+  dedupe_window_minutes: 180
+  # Observaciones consecutivas para confirmar un cambio a "agotado" (evita falsos positivos).
+  confirm_out_of_stock: 2
+  # Observaciones consecutivas para confirmar un restock (1 = máxima velocidad).
+  confirm_available: 1
+  # Corridas completas sin ver un listado antes de marcarlo como retirado del catálogo.
+  missing_runs_to_remove: 2
+
+stores:
+  pokemon_news:
+    name: The Pokémon Company — Press (es-MX / en)
+    official_domain: press.pokemon.com
+    source_type: official_news
+    method: pokemon_news
+    enabled: true
+    interval_seconds: 600        # robots.txt pide Crawl-Delay: 5
+    pages:
+      - https://press.pokemon.com/es-MX/
+      - https://press.pokemon.com/en/
+
+  juguetibici:
+    name: Juguetibici
+    official_domain: juguetibici.com
+    source_type: retailer
+    method: shopify
+    enabled: true
+    interval_seconds: 300
+    base_url: https://juguetibici.com
+    # collection_handle: pokemon   # si la tienda tiene colección dedicada, ponla aquí (más rápido)
+
+  juguetron:
+    name: Juguetron
+    official_domain: juguetron.mx
+    source_type: retailer
+    method: vtex
+    enabled: true
+    interval_seconds: 300
+    base_url: https://www.juguetron.mx
+
+  liverpool:
+    name: Liverpool
+    official_domain: liverpool.com.mx
+    source_type: retailer
+    method: sitemap_jsonld
+    enabled: true
+    interval_seconds: 900
+    sitemaps:
+      - https://www.liverpool.com.mx/sitemap/sitemap.xml
+    url_must_contain: [pokemon]
+
+  palacio:
+    name: El Palacio de Hierro
+    official_domain: elpalaciodehierro.com
+    source_type: retailer
+    method: sitemap_jsonld
+    enabled: true
+    interval_seconds: 1800
+    sitemaps:
+      - https://www.elpalaciodehierro.com/sitemap.xml
+    url_must_contain: [pokemon]
+
+  costco:
+    name: Costco México
+    official_domain: costco.com.mx
+    source_type: retailer
+    method: sitemap_jsonld
+    enabled: true
+    interval_seconds: 1800
+    sitemaps:
+      - https://www.costco.com.mx/sitemap.xml
+    url_must_contain: [pokemon]
+
+  mercadolibre:
+    name: Mercado Libre México — Tienda oficial Pokémon
+    official_domain: mercadolibre.com.mx
+    source_type: marketplace
+    method: mercadolibre_api
+    enabled: false               # actívalo después de `ml-auth` y `ml-store`
+    interval_seconds: 600
+    only_official_store: true    # SOLO la tienda oficial que fijes; nada de revendedores
+    official_store_ids: []       # se llena con `python -m pokeradar ml-store <URL>`
+
+  amazon:
+    name: Amazon México — vendido por Amazon
+    official_domain: amazon.com.mx
+    source_type: marketplace
+    method: manual               # Amazon prohíbe robots; las alertas 'vendido por Amazon' se hacen con Keepa (gratis)
+    enabled: false
+    quick_links:
+      - https://www.amazon.com.mx/s?k=pokemon+tcg
+      - https://keepa.com/#!manage
+
+  walmart:
+    name: Walmart México — vendido por Walmart
+    official_domain: walmart.com.mx
+    source_type: retailer_marketplace
+    method: walmart_first_party
+    enabled: true
+    interval_seconds: 1800       # baja frecuencia: Walmart tiene protección antibot
+    category_urls:
+      - https://www.walmart.com.mx/c/ftp/pokemon-tcg-tarjetas-coleccionables
