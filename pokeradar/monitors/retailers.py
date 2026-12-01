@@ -146,6 +146,7 @@ class LiverpoolMonitor(Monitor):
             r = self.client.get(f"{base}/tienda", params={"s": q})
             r.raise_for_status()
             records, total = extract_records(r.text)
+            self.ctx.log(f"[liverpool] '{q}': {len(records)} resultados de {total}")
             if total is None or total > len(records):
                 res.complete = False      # hubo más resultados que los de la primera página
             for rec in records:

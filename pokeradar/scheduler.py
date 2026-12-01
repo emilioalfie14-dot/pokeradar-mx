@@ -94,7 +94,10 @@ class Radar:
         # Solo venta directa de la tienda (o tienda oficial de la marca): fuera revendedores.
         if cfg.get("only_first_party", self.s.raw.get("only_first_party", True)):
             keep = {"first_party", "official_store"}
+            before = len(result.observations)
             result.observations = [o for o in result.observations if o.seller_type in keep]
+            if before != len(result.observations):
+                self.log(f"[{code}] descartados por ser de revendedores: {before - len(result.observations)}")
         return result
 
     def run_store(self, code: str, result=None, error: Exception | None = None) -> list[str]:
