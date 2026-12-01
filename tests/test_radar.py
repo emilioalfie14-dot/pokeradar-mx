@@ -325,6 +325,7 @@ def test_walmart_only_sold_by_walmart(radar):
 def test_mercadolibre_only_official_store(radar):
     import time as _t
     radar.client._client._transport = httpx.MockTransport(handler2)
+    radar.s.stores["mercadolibre"] = dict(radar.s.stores["mercadolibre"], method="mercadolibre_api", only_official_store=True)
     radar.ctx.kv_set("ml_token", {"access_token": "x", "refresh_token": "y", "expires_at": _t.time() + 3600})
     with pytest.raises(RuntimeError):                       # sin tienda oficial fijada, no corre
         radar._fetch("mercadolibre")
@@ -334,3 +335,18 @@ def test_mercadolibre_only_official_store(radar):
     assert rows == ["MLM1"]                                 # el revendedor a $2,500 queda fuera
     grade = radar.conn.execute("SELECT seller_grade FROM listings").fetchone()[0]
     assert grade == "A"
+
+
+def test_mercadolibre_official_store_page(radar):
+    from pokeradar.monitors.ml_store import parse_store_page
+    html = """<div class="andes-card poly-card poly-card--grid-card"><img class="poly-component__picture" src="https://http2.mlstatic.com/x.webp"/>
+    <div class="poly-card__content"><a href="https://www.mercadolibre.com.mx/pokemon-tcg-etb/p/MLM73806093?pdp_filters=item_id%3AMLM3018016477#polycard_client=mshops&amp;wid=MLM3018016477&amp;sid=storefronts"
+     class="poly-component__title">Pokemon Tcg: Mega Evolution Delta Reign Elite Trainer Box Inglés</a>
+    <div class="poly-component__price"><div class="poly-price__current"><span class="andes-money-amount" aria-label="1,599 pesos mexicanos"></span></div></div></div></div>
+    <div class="andes-card poly-card"><a class="poly-component__title" href="https://www.mercadolibre.com.mx/peluche/p/MLM1">Peluche Pikachu Pokémon</a></div>"""
+    obs = parse_store_page(html, "mercadolibre")
+    assert len(obs) == 1
+    o = obs[0]
+    assert o.external_id == "MLM3018016477" and o.price == 1599 and o.seller_type == "official_store"
+    radar.engine.process("mercadolibre", MonitorResult(observations=obs))
+    assert radar.conn.execute("SELECT seller_grade FROM listings").fetchone()[0] == "A"

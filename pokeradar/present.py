@@ -212,12 +212,9 @@ def render_site(conn, settings) -> str:
         avail = [r for r in items if r["availability"] in ("available", "preorder")]
         if avail:
             parts += [_item_html(r) for r in avail]
-        elif s["code"] == "mercadolibre" and s["monitoring_status"] in ("pending", "error"):
-            parts.append('<div class="empty">Falta autorizar Mercado Libre para vigilar solo la tienda oficial de Pokémon.</div>')
         elif disabled:
             links = settings.stores.get(s["code"], {}).get("quick_links", [])
             why = {"amazon": "Se vigila con Keepa (solo vendido por Amazon).",
-                   "mercadolibre": "Falta autorizar Mercado Libre (tienda oficial de Pokémon).",
                    "palacio": "Su sitio bloquea revisiones automáticas (Cloudflare)."}.get(s["code"], "Revisión manual.")
             parts.append(f'<div class="empty">{esc(why)} {"".join(f"<a href={chr(34)}{esc(u)}{chr(34)} style=color:var(--y)>Abrir tienda</a>" for u in links[:1])}</div>')
         else:

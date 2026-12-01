@@ -118,14 +118,14 @@ stores:
     queries: [pokemon]
 
   mercadolibre:
-    name: Mercado Libre México — Tienda oficial Pokémon
+    name: Mercado Libre — Tienda oficial Pokémon
     official_domain: mercadolibre.com.mx
     source_type: marketplace
-    method: mercadolibre_api
-    enabled: true                # empieza a revisar solo en cuanto autorices Mercado Libre
-    interval_seconds: 600
-    only_official_store: true    # SOLO la tienda oficial que fijes; nada de revendedores
-    official_store_ids: []       # se llena con `python -m pokeradar ml-store <URL>`
+    method: mercadolibre_store   # página pública de la tienda oficial (official_store_id 1214); sin revendedores
+    enabled: true
+    interval_seconds: 86400      # 1 vez al día (puedes bajarlo, p. ej. 3600 = cada hora)
+    store_urls:
+      - https://www.mercadolibre.com.mx/tienda/pokemon
 
   amazon:
     name: Amazon México — vendido por Amazon

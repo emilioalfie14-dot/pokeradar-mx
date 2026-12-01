@@ -1,4 +1,5 @@
 from .mercadolibre import MercadoLibreMonitor
+from .ml_store import MercadoLibreStoreMonitor
 from .pokemon_news import PokemonNewsMonitor
 from .walmart import WalmartMonitor
 from .retailers import CostcoMonitor, LiverpoolMonitor, VtexMonitor
@@ -11,6 +12,7 @@ REGISTRY = {
     "vtex": VtexMonitor,
     "sitemap_jsonld": SitemapJsonLdMonitor,
     "mercadolibre_api": MercadoLibreMonitor,
+    "mercadolibre_store": MercadoLibreStoreMonitor,
     "walmart_first_party": WalmartMonitor,
     "costco_occ": CostcoMonitor,
     "liverpool_search": LiverpoolMonitor,
