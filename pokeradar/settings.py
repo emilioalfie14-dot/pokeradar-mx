@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -44,14 +45,23 @@ class Settings:
         return self.raw.get("user_agent", "PokeRadarMX/0.1").format(contact_email=self.contact_email)
 
 
+def _clean_token(tok: str | None) -> str | None:
+    """Tolera errores comunes al pegar el token: espacios, saltos de línea, comillas o el prefijo 'bot'."""
+    if not tok:
+        return None
+    tok = re.sub(r"\s|[\"'`]", "", tok)
+    m = re.search(r"\d{6,}:[A-Za-z0-9_-]{30,}", tok)
+    return m.group(0) if m else tok
+
+
 def load_settings(config_path: str | Path | None = None, db_path: str | Path | None = None) -> Settings:
     config_path = Path(config_path or os.getenv("POKERADAR_CONFIG", ROOT / "config" / "sources.yaml"))
     raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     return Settings(
         raw=raw,
         db_path=Path(db_path or os.getenv("POKERADAR_DB", ROOT / "data" / "pokeradar.db")),
-        telegram_token=os.getenv("TELEGRAM_BOT_TOKEN") or None,
-        telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID") or None,
+        telegram_token=_clean_token(os.getenv("TELEGRAM_BOT_TOKEN")),
+        telegram_chat_id=re.sub(r"[^\d-]", "", os.getenv("TELEGRAM_CHAT_ID") or "") or None,
         smtp_host=os.getenv("SMTP_HOST") or None,
         smtp_port=int(os.getenv("SMTP_PORT", "587")),
         smtp_user=os.getenv("SMTP_USER") or None,

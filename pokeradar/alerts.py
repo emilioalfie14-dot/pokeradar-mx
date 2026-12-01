@@ -44,7 +44,9 @@ EMAIL_PRIORITIES = {"P0", "P1"}
 
 
 def dispatch_pending(conn, settings, log=print) -> int:
-    rows = conn.execute("SELECT * FROM alerts WHERE status='pending' ORDER BY "
+    # Reintenta también las que fallaron en la última hora (p. ej. Telegram caído o token corregido).
+    rows = conn.execute("SELECT * FROM alerts WHERE (status='pending' OR (status='failed' AND "
+                        "datetime(timestamp)>=datetime('now','-1 hour'))) ORDER BY "
                         "CASE priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END, id").fetchall()
     sent = 0
     ch = channels(settings)

@@ -148,7 +148,10 @@ class Radar:
         self.conn.execute("INSERT INTO alerts(alert_type,priority,message,dedupe_key,timestamp) VALUES(?,?,?,?,?)",
                           ("HELLO", "P3", "\n".join(lines), "HELLO", now_iso()))
         alerts.dispatch_pending(self.conn, self.s, self.log)
-        self.ctx.kv_set("hello_sent", True)
+        if self.conn.execute("SELECT status FROM alerts WHERE dedupe_key='HELLO'").fetchone()[0] == "sent":
+            self.ctx.kv_set("hello_sent", True)
+        else:
+            self.conn.execute("DELETE FROM alerts WHERE dedupe_key='HELLO'")   # se reintenta en la próxima vuelta
 
     def _reports(self) -> None:
         now = datetime.now(MX)
