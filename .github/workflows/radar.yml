@@ -67,8 +67,16 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         if: always()
         with: { path: site }
-      - name: Publicar página (requiere activar Pages una vez)
+      - name: Publicar página
+        id: deploy
         if: always()
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Esperar antes de reintentar la publicación
+        if: always() && steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - name: Reintentar publicación (fallas temporales de GitHub)
+        if: always() && steps.deploy.outcome == 'failure'
         continue-on-error: true
         uses: actions/deploy-pages@v4
       - name: Programar la siguiente revisión (~10 min)
