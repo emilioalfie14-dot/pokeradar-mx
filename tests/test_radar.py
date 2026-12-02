@@ -377,7 +377,9 @@ def test_liverpool_and_walmart_alert_everything_and_go_first(radar):
     kinds = [(r[0], r[1]) for r in radar.conn.execute("SELECT s.code, a.alert_type FROM alerts a JOIN stores s ON s.id=a.store_id")]
     assert kinds == [("liverpool", "NEW_LISTING")]          # en Juguetibici el blister no avisa
     html = present.render_site(radar.conn, radar.s)
-    assert html.index("Liverpool") < html.index("Walmart") < html.index("Juguetibici")
+    body = html[html.index("<main>"):]
+    assert body.index("Liverpool") < body.index("Walmart") < body.index("Juguetibici")
+    assert 'data-v="new"' in html and 'data-new="1"' in html          # Novedades se puede filtrar
 
 
 def test_news_filter_excludes_videogames():

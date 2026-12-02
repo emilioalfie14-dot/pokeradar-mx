@@ -126,7 +126,7 @@ header{padding:22px 16px 10px;background:linear-gradient(160deg,#1d3d78 0%,#0b0d
 h1{margin:0;font-size:26px;letter-spacing:-.3px}h1 b{color:var(--y)}
 .sub{color:#c9d3ea;font-size:14px;margin-top:4px}.upd{color:var(--m);font-size:13px;margin-top:8px}
 .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 16px}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;text-align:center}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;text-align:center;color:var(--t);font:inherit}
 .kpi b{display:block;font-size:26px}.kpi span{color:var(--m);font-size:12px}
 main{max-width:760px;margin:0 auto;padding:0 16px}
 h2{font-size:13px;color:var(--m);text-transform:uppercase;letter-spacing:.8px;margin:26px 2px 10px}
@@ -147,6 +147,7 @@ h2{font-size:13px;color:var(--m);text-transform:uppercase;letter-spacing:.8px;ma
 .chip.ok{background:#173a26;color:var(--g)}.chip.off{background:#3a1a1a;color:#ff8f87}
 .go{color:var(--m);font-size:22px}
 .empty{padding:14px 16px;color:var(--m);border-top:1px solid var(--line);font-size:14px}
+.card-list{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .row{display:flex;justify-content:space-between;gap:10px;padding:10px 16px;border-top:1px solid var(--line);font-size:14px}
 .row .m{color:var(--m)}
 .alert{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:8px;font-size:14px;white-space:pre-line}
@@ -156,23 +157,99 @@ footer{color:var(--m);font-size:12px;text-align:center;margin-top:30px}
 """
 
 
-def _item_html(r) -> str:
+CAT_GROUP = {  # agrupación para los filtros rápidos
+    "ultra_premium_collection": "upc", "booster_box": "box", "booster_bundle": "bundle",
+    "elite_trainer_box": "etb", "collection_box": "coleccion",
+}
+
+
+def _item_html(r, is_new: bool, store_code: str) -> str:
     img = f'<img src="{esc(r["image_url"])}" alt="" loading="lazy">' if r["image_url"] else '<div class="noimg">🃏</div>'
-    chips = [f'<span class="chip {esc(r["priority"])}">{esc(CATEGORY_ES.get(r["category"], r["category"]))}</span>']
+    chips = []
+    if is_new:
+        chips.append('<span class="chip new">🆕 Nuevo</span>')
+    chips.append(f'<span class="chip {esc(r["priority"])}">{esc(CATEGORY_ES.get(r["category"], r["category"]))}</span>')
     if r["availability"] == "preorder":
         chips.append('<span class="chip pre">Preventa</span>')
     elif r["availability"] == "available":
         chips.append('<span class="chip ok">Disponible</span>')
     else:
         chips.append(f'<span class="chip off">{esc(AVAIL_ES.get(r["availability"], r["availability"]))}</span>')
-    return (f'<a class="item" href="{esc(r["url"])}" target="_blank" rel="noopener">{img}<div class="info">'
+    avail = "pre" if r["availability"] == "preorder" else ("av" if r["availability"] == "available" else "out")
+    return (f'<a class="item" href="{esc(r["url"])}" target="_blank" rel="noopener" data-store="{esc(store_code)}" '
+            f'data-avail="{avail}" data-cat="{CAT_GROUP.get(r["category"], "otro")}" data-new="{1 if is_new else 0}" '
+            f'data-q="{esc((r["title"] or "").lower())}">{img}<div class="info">'
             f'<div class="title">{esc(r["title"])}</div><div class="meta"><span class="price">{money(r["price"])}</span>'
             f'{"".join(chips)}</div></div><span class="go">›</span></a>')
 
 
+FILTER_CSS = """
+.kpi{cursor:pointer;transition:transform .1s,border-color .15s}.kpi:active{transform:scale(.97)}
+.kpi.on{border-color:var(--y);box-shadow:0 0 0 1px var(--y) inset}
+.bar{position:sticky;top:0;z-index:10;background:rgba(11,13,18,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);padding:10px 0 8px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:0 16px 6px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.f{flex:none;border:1px solid var(--line);background:var(--card);color:#c9d3ea;border-radius:999px;padding:7px 13px;font-size:14px;font-weight:600}
+.f.on{background:var(--y);color:#111;border-color:var(--y)}
+.f small{opacity:.7;font-weight:500;margin-left:3px}
+.search{margin:2px 16px 0;display:flex;gap:8px}
+.search input{flex:1;background:#0f1218;border:1px solid var(--line);color:var(--t);border-radius:12px;padding:9px 12px;font-size:16px}
+.search button{background:#232a36;color:#c9d3ea;border:0;border-radius:12px;padding:0 12px;font-size:14px}
+.chip.new{background:#2b1f4d;color:#cbb6ff}
+.hide{display:none!important}
+.noresults{display:none;color:var(--m);text-align:center;padding:24px;border:1px dashed var(--line);border-radius:16px;margin-top:10px}
+"""
+
+FILTER_JS = r"""
+<script>
+(function(){
+  var st={v:'av',c:'all',s:'all',q:''};
+  try{var sv=JSON.parse(localStorage.getItem('prf')||'null');if(sv)st=Object.assign(st,sv,{q:''});}catch(e){}
+  var $=function(q){return Array.prototype.slice.call(document.querySelectorAll(q));};
+  function apply(){
+    var shown=0;
+    $('.item').forEach(function(it){
+      var d=it.dataset, ok=true;
+      if(st.v==='av') ok=d.avail!=='out';
+      else if(st.v==='new') ok=d.new==='1';
+      else if(st.v==='pre') ok=d.avail==='pre';
+      else if(st.v==='out') ok=d.avail==='out';
+      if(ok&&st.c!=='all') ok=d.cat===st.c;
+      if(ok&&st.s!=='all') ok=d.store===st.s;
+      if(ok&&st.q) ok=d.q.indexOf(st.q)>=0;
+      it.classList.toggle('hide',!ok); if(ok) shown++;
+    });
+    $('.store').forEach(function(box){
+      var vis=box.querySelectorAll('.item:not(.hide)').length, any=box.querySelectorAll('.item').length;
+      var cnt=box.querySelector('.count'); if(cnt&&cnt.dataset.fixed!=='1'){cnt.textContent=vis;cnt.classList.toggle('zero',!vis);}
+      var filtering=st.v!=='av'||st.c!=='all'||st.q||st.s!=='all';
+      var storeMatch=st.s==='all'||box.dataset.store===st.s;
+      box.classList.toggle('hide', !storeMatch || (filtering && !vis && (st.s==='all')));
+      $('.empty',box).forEach(function(e){e.classList.toggle('hide', filtering && st.v!=='av');});
+      if(vis) box.open=true;
+    });
+    document.querySelector('.noresults').style.display=shown?'none':'block';
+    $('[data-v]').forEach(function(b){b.classList.toggle('on',b.dataset.v===st.v);});
+    $('[data-c]').forEach(function(b){b.classList.toggle('on',b.dataset.c===st.c);});
+    $('[data-s]').forEach(function(b){b.classList.toggle('on',b.dataset.s===st.s);});
+    try{localStorage.setItem('prf',JSON.stringify({v:st.v,c:st.c,s:st.s}));}catch(e){}
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-v],[data-c],[data-s]'); if(!b) return;
+    if(b.dataset.v) st.v=b.dataset.v; if(b.dataset.c) st.c=b.dataset.c; if(b.dataset.s) st.s=b.dataset.s;
+    apply(); if(b.classList.contains('kpi')) document.querySelector('.bar').scrollIntoView({behavior:'smooth'});
+  });
+  var inp=document.getElementById('q');
+  inp.addEventListener('input',function(){st.q=inp.value.trim().toLowerCase();apply();});
+  document.getElementById('reset').addEventListener('click',function(){st={v:'av',c:'all',s:'all',q:''};inp.value='';apply();});
+  apply();
+})();
+</script>"""
+
+
 def render_site(conn, settings) -> str:
     now = datetime.now(MX).strftime("%d/%m/%Y %H:%M")
-    stores = conn.execute("SELECT * FROM stores ORDER BY CASE WHEN source_type='official_news' THEN 1 ELSE 0 END, name").fetchall()
+    stores = conn.execute("SELECT * FROM stores ORDER BY name").fetchall()
     rows = conn.execute("""
         SELECT l.*, p.priority, p.category FROM listings l JOIN products p ON p.id=l.product_id
         WHERE l.seller_type IN ('first_party','official_store') AND l.availability!='removed'
@@ -181,61 +258,89 @@ def render_site(conn, settings) -> str:
     # Productos chicos (P3) solo se muestran en tiendas marcadas para "avisar de todo" (Liverpool, Walmart).
     show_all = {r["id"] for r in stores if settings.stores.get(r["code"], {}).get("alert_min_priority") == "P3"}
     rows = [r for r in rows if r["priority"] != "P3" or r["store_id"] in show_all]
+    # "Novedades": productos con alerta (nuevo, restock, preventa, baja de precio) en las últimas 24 h.
+    new_ids = {r[0] for r in conn.execute(
+        "SELECT DISTINCT listing_id FROM alerts WHERE listing_id IS NOT NULL AND alert_type IN "
+        "('RESTOCK','NEW_LISTING','PREORDER','PREORDER_TO_AVAILABLE','PRICE_DROP','TARGET_PRICE') "
+        "AND datetime(timestamp)>=datetime('now','-1 day')")}
     by_store: dict[int, list] = {}
     for r in rows:
         by_store.setdefault(r["store_id"], []).append(r)
     buyable = [r for r in rows if r["availability"] in ("available", "preorder")]
-    restocks = conn.execute("SELECT COUNT(*) FROM alerts WHERE alert_type IN ('RESTOCK','PREORDER','PREORDER_TO_AVAILABLE','NEW_LISTING') "
-                            "AND datetime(timestamp)>=datetime('now','-1 day')").fetchone()[0]
-    watching = sum(1 for s in stores if s["monitoring_status"] not in ("disabled",) and s["source_type"] != "official_news")
+    n_new = sum(1 for r in rows if r["id"] in new_ids)
+    n_pre = sum(1 for r in rows if r["availability"] == "preorder")
+    n_out = sum(1 for r in rows if r["availability"] not in ("available", "preorder"))
+    shops = [s for s in stores if s["source_type"] != "official_news"]
+    watching = sum(1 for s in shops if s["monitoring_status"] != "disabled")
+    code_of = {s["id"]: s["code"] for s in stores}
 
-    parts = [f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b0d12">
-<meta http-equiv="refresh" content="300"><title>PokéRadar MX</title><style>{PAGE_CSS}</style></head><body>
-<header><h1>Poké<b>Radar</b> MX</h1>
-<div class="sub">Solo venta directa de cada tienda · cajas grandes, ETB y ediciones especiales</div>
-<div class="upd">Actualizado: {now} (hora CDMX) · se revisa cada ~10 min</div></header>
-<div class="kpis"><div class="kpi"><b>{len(buyable)}</b><span>disponibles ahora</span></div>
-<div class="kpi"><b>{restocks}</b><span>novedades 24 h</span></div>
-<div class="kpi"><b>{watching}</b><span>tiendas vigiladas</span></div></div><main>
-<h2>¿Dónde hay? — por tienda</h2>"""]
     def order(s):
         featured = settings.stores.get(s["code"], {}).get("featured")
         n = sum(1 for r in by_store.get(s["id"], []) if r["availability"] in ("available", "preorder"))
         return (featured or 99, -n, s["monitoring_status"] == "disabled", s["name"])
-    for s in sorted(stores, key=order):
-        if s["source_type"] == "official_news":
-            continue
+    shops = sorted(shops, key=order)
+
+    def cat_count(c):
+        return sum(1 for r in buyable if CAT_GROUP.get(r["category"], "otro") == c)
+    store_chips = "".join(
+        f'<button class="f" data-s="{esc(s["code"])}">{"⭐ " if settings.stores.get(s["code"], {}).get("featured") else ""}'
+        f'{esc(s["name"].split(" —")[0])}</button>' for s in shops if s["monitoring_status"] != "disabled")
+
+    parts = [f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b0d12">
+<meta http-equiv="refresh" content="600"><title>PokéRadar MX</title><style>{PAGE_CSS}{FILTER_CSS}</style></head><body>
+<header><h1>Poké<b>Radar</b> MX</h1>
+<div class="sub">Solo venta directa de cada tienda · cajas grandes, ETB y ediciones especiales</div>
+<div class="upd">Actualizado: {now} (hora CDMX) · se revisa cada ~10 min</div></header>
+<div class="kpis"><button class="kpi" data-v="av"><b>{len(buyable)}</b><span>disponibles ahora</span></button>
+<button class="kpi" data-v="new"><b>{n_new}</b><span>novedades 24 h</span></button>
+<button class="kpi" data-v="out"><b>{n_out}</b><span>agotados vigilados</span></button></div>
+<nav class="bar">
+ <div class="chips"><button class="f" data-v="av">Disponibles<small>{len(buyable)}</small></button>
+  <button class="f" data-v="new">🆕 Novedades<small>{n_new}</small></button>
+  <button class="f" data-v="pre">📅 Preventa<small>{n_pre}</small></button>
+  <button class="f" data-v="out">Agotados<small>{n_out}</small></button>
+  <button class="f" data-v="all">Todo</button></div>
+ <div class="chips"><button class="f" data-c="all">Todas las cajas</button>
+  <button class="f" data-c="etb">Elite Trainer Box<small>{cat_count('etb')}</small></button>
+  <button class="f" data-c="bundle">Booster Bundle<small>{cat_count('bundle')}</small></button>
+  <button class="f" data-c="box">Booster Box<small>{cat_count('box')}</small></button>
+  <button class="f" data-c="upc">Ultra Premium<small>{cat_count('upc')}</small></button>
+  <button class="f" data-c="coleccion">Colecciones<small>{cat_count('coleccion')}</small></button>
+  <button class="f" data-c="otro">Otros</button></div>
+ <div class="chips"><button class="f" data-s="all">Todas las tiendas</button>{store_chips}</div>
+ <div class="search"><input id="q" type="search" placeholder="Buscar (ej. Pitch Black, Charizard, 151)…" autocomplete="off">
+  <button id="reset">Limpiar</button></div>
+</nav><main>
+<div class="noresults">No hay productos con ese filtro ahorita. Te aviso por Telegram en cuanto aparezcan.</div>
+<h2>¿Dónde hay? — por tienda</h2>"""]
+    for s in shops:
         items = by_store.get(s["id"], [])
         n_av = sum(1 for r in items if r["availability"] in ("available", "preorder"))
         disabled = s["monitoring_status"] == "disabled"
         status = {"ok": "", "error": " · ⚠️ sin respuesta", "blocked": " · ⛔ bloqueada", "pending": " · iniciando"}.get(
             s["monitoring_status"], "")
         star = "⭐ " if settings.stores.get(s["code"], {}).get("featured") else ""
-        parts.append(f'<details class="store{" fav" if star else ""}" {"open" if n_av or star else ""}><summary><span>{star}{esc(s["name"].split(" —")[0])}'
-                     f'<span class="note">{esc(status)}</span></span><span class="count {"zero" if not n_av else ""}">'
+        parts.append(f'<details class="store{" fav" if star else ""}" data-store="{esc(s["code"])}" {"open" if n_av or star else ""}>'
+                     f'<summary><span>{star}{esc(s["name"].split(" —")[0])}<span class="note">{esc(status)}</span></span>'
+                     f'<span class="count {"zero" if not n_av else ""}" data-fixed="{1 if disabled else 0}">'
                      f'{n_av if not disabled else "—"}</span></summary>')
-        avail = [r for r in items if r["availability"] in ("available", "preorder")]
-        if avail:
-            parts += [_item_html(r) for r in avail]
-        elif disabled:
+        if disabled:
             links = settings.stores.get(s["code"], {}).get("quick_links", [])
             why = {"amazon": "Se vigila con Keepa (solo vendido por Amazon).",
                    "palacio": "Su sitio bloquea revisiones automáticas (Cloudflare).",
                    "sams": "Sam's prohíbe revisar su buscador y pide verificar identidad a los robots."}.get(s["code"], "Revisión manual.")
-            parts.append(f'<div class="empty">{esc(why)} {"".join(f"<a href={chr(34)}{esc(u)}{chr(34)} style=color:var(--y)>Abrir tienda</a>" for u in links[:1])}</div>')
-        else:
+            link = f' <a href="{esc(links[0])}" target="_blank" rel="noopener" style="color:var(--y)">Abrir tienda ›</a>' if links else ""
+            parts.append(f'<div class="empty">{esc(why)}{link}</div>')
+        elif not n_av:
             parts.append('<div class="empty">Nada en venta directa ahora mismo. Te aviso en cuanto llegue.</div>')
-        sold_out = [r for r in items if r["availability"] not in ("available", "preorder")]
-        if sold_out:
-            parts.append(f'<div class="empty">Agotados que estoy vigilando: {len(sold_out)}</div>')
-            parts += [_item_html(r) for r in sold_out[:8]]
+        parts += [_item_html(r, r["id"] in new_ids, code_of[s["id"]]) for r in items]
         parts.append("</details>")
 
     ann = conn.execute("SELECT * FROM official_announcements ORDER BY COALESCE(release_date, announcement_date) DESC LIMIT 6").fetchall()
     if ann:
-        parts.append('<h2>Anuncios oficiales de Pokémon</h2><div class="store">')
+        parts.append('<h2>Anuncios oficiales de Pokémon</h2><div class="card-list">')
         for a in ann:
             parts.append(f'<a class="row" href="{esc(a["official_url"])}" target="_blank" rel="noopener"><span>{esc(a["title"][:90])}</span>'
                          f'<span class="m">{esc(a["release_date"] or a["announcement_date"] or "")}</span></a>')
@@ -247,6 +352,6 @@ def render_site(conn, settings) -> str:
         for a in al:
             link = f'\n<a href="{esc(a["url"])}" target="_blank" rel="noopener">Abrir producto ›</a>' if a["url"] else ""
             parts.append(f'<div class="alert">{esc(strip_tags(a["message"]))}{link}</div>')
-    parts.append('<footer>PokéRadar MX · solo detecta y avisa, nunca compra.<br>Revendedores y productos chicos '
-                 '(sobres sueltos, blisters) no se muestran.</footer></main></body></html>')
+    parts.append('<footer>PokéRadar MX · solo detecta y avisa, nunca compra.<br>Revendedores no se muestran.</footer></main>')
+    parts.append(FILTER_JS + "</body></html>")
     return "".join(parts)
