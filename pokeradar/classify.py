@@ -15,16 +15,19 @@ def norm(text: str) -> str:
 
 # (categoría, prioridad, patrones) — el orden importa: lo más específico primero.
 CATEGORIES = [
-    ("ultra_premium_collection", "P0", [r"ultra premium", r"\bupc\b"]),
+    ("ultra_premium_collection", "P0", [r"ultra premium", r"ultra-premium", r"\bupc\b"]),
     ("booster_box", "P1", [r"booster box", r"booster display", r"display de sobres", r"caja de 36 sobres",
                            r"36 (sobres|booster)", r"caja de sobres"]),
-    ("booster_bundle", "P1", [r"booster bundle", r"paquete de 6 sobres", r"6 sobres", r"bundle"]),
+    ("booster_bundle", "P1", [r"booster bundle", r"paquete de 6 sobres", r"6 sobres", r"\bbundle\b"]),
     ("elite_trainer_box", "P2", [r"elite trainer", r"\betb\b", r"entrenador elite", r"caja de entrenador"]),
-    ("collection_box", "P2", [r"premium collection", r"coleccion", r"collection", r"tin\b", r"lata", r"box\b", r"caja"]),
-    ("blister", "P3", [r"blister", r"checklane", r"3 pack", r"3 sobres"]),
+    # Productos chicos: se revisan ANTES de "colección/caja" para que un blister no cuente como caja especial.
+    ("blister", "P3", [r"blister", r"checklane", r"3 pack", r"3 sobres", r"three booster"]),
+    ("tin", "P3", [r"\btins?\b", r"\blata\b"]),
     ("multipack", "P3", [r"multipack", r"multi pack", r"paquete multiple"]),
+    ("collection_box", "P2", [r"premium collection", r"coleccion", r"collection", r"box\b", r"caja"]),
     ("booster_pack", "P3", [r"booster pack", r"\bsobre\b", r"sobre individual", r"booster\b"]),
 ]
+SMALL = {"blister", "tin", "multipack", "booster_pack"}
 
 ANNIVERSARY = [r"30th", r"30 aniversario", r"aniversario", r"anniversary", r"celebrations", r"conmemorativ",
                r"edicion limitada", r"limited edition", r"exclusiv"]
@@ -66,7 +69,7 @@ def priority_of(title: str, overrides: dict | None = None) -> str:
     cat, prio = category_of(title)
     if overrides and cat in overrides:
         prio = overrides[cat]
-    if is_anniversary(title):
+    if is_anniversary(title) and cat not in SMALL:   # aniversario sube a P0, salvo productos chicos
         prio = "P0"
     return prio
 

@@ -73,13 +73,28 @@ class MercadoLibreMonitor(Monitor):
         ids |= {str(x) for x in self.ctx.kv_get("ml_official_store_ids", [])}
         return ids
 
+    def discover_official_stores(self) -> None:
+        """Lista las tiendas oficiales que venden 'pokemon tcg' para elegir la correcta."""
+        try:
+            data = self._get("/sites/MLM/search", {"q": "pokemon tcg", "limit": 50})
+        except Exception as exc:
+            self.ctx.log(f"[mercadolibre] no pude listar tiendas oficiales: {exc}")
+            return
+        found = {}
+        for x in data.get("results", []):
+            if x.get("official_store_id"):
+                found.setdefault(x["official_store_id"], (x.get("official_store_name") or "", x.get("title", "")))
+        self.ctx.log("[mercadolibre] tiendas oficiales con Pokémon TCG: " +
+                     ("; ".join(f"{k} = {v[0]} (ej. {v[1][:50]})" for k, v in found.items()) or "ninguna"))
+
     def run(self) -> MonitorResult:
         res = MonitorResult(complete=False)
         item_ids: list[str] = []
         allowed = self.official_ids()
         if self.cfg.get("only_official_store", True) and not allowed:
-            raise RuntimeError("Falta fijar la tienda oficial: `python -m pokeradar ml-store <URL de una "
-                               "publicación de la tienda oficial de Pokémon>`")
+            self.discover_official_stores()
+            raise RuntimeError("Falta fijar la tienda oficial de Pokémon (revisa el log de tiendas encontradas "
+                               "o corre el workflow con ml_store_url)")
         search_ok = self.ctx.kv_get("ml_search_ok", True)
         if search_ok:
             try:

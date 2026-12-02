@@ -19,8 +19,9 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 MX_TZ = ZoneInfo("America/Mexico_City")
+PRIO_RANK = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
 
-from . import classify
+from . import classify, present
 from .db import now_iso, store_id
 from .models import (AVAILABLE, BUYABLE, COMING_SOON, OUT_OF_STOCK, PREORDER, REMOVED, UNKNOWN,
                      Announcement, MonitorResult, Observation)
@@ -36,6 +37,7 @@ class Engine:
         self.confirm_oos = int(e.get("confirm_out_of_stock", 2))
         self.confirm_av = int(e.get("confirm_available", 1))
         self.missing_to_remove = int(e.get("missing_runs_to_remove", 2))
+        self.min_prio = e.get("alert_min_priority", "P2")
 
     # ------------------------------------------------------------------ util
     def expansions(self) -> list[str]:
@@ -70,6 +72,10 @@ class Engine:
 
     def _alert(self, alert_type: str, *, product=None, store_code=None, listing_id=None, priority=None,
                message: str, url: str | None, dedupe: str) -> bool:
+        # Solo cajas grandes / especiales: productos chicos (P3) no generan alerta.
+        if priority and alert_type not in ("OFFICIAL_ANNOUNCEMENT", "TEST") and \
+                PRIO_RANK.get(priority, 3) > PRIO_RANK.get(self.min_prio, 2):
+            return False
         since = (datetime.now(timezone.utc) - timedelta(minutes=self.dedupe_min)).replace(microsecond=0).isoformat()
         dup = self.conn.execute("SELECT 1 FROM alerts WHERE dedupe_key=? AND timestamp>=?", (dedupe, since)).fetchone()
         if dup:
@@ -137,7 +143,7 @@ class Engine:
             if not bootstrap:
                 kind = "PREORDER" if obs.availability == PREORDER else "NEW_LISTING"
                 if self._alert(kind, product=product, store_code=obs.store_code, listing_id=lid, priority=prio,
-                               message=self._msg(kind, obs, prio, grade), url=obs.url, dedupe=f"{kind}:{lid}"):
+                               message=self._msg(kind, obs, product, grade), url=obs.url, dedupe=f"{kind}:{lid}"):
                     events.append(kind)
                 events += self._check_target(product, obs, lid, prio, grade)
             return events
@@ -158,7 +164,7 @@ class Engine:
                 drop = (cur["price"] - obs.price) / cur["price"] * 100
                 if drop >= self.drop_pct:
                     if self._alert("PRICE_DROP", product=product, store_code=obs.store_code, listing_id=lid,
-                                   priority=prio, message=self._msg("PRICE_DROP", obs, prio, grade, old_price=cur["price"]),
+                                   priority=prio, message=self._msg("PRICE_DROP", obs, product, grade, old_price=cur["price"]),
                                    url=obs.url, dedupe=f"PRICE_DROP:{lid}:{obs.price}"):
                         events.append("PRICE_DROP")
                 events += self._check_target(product, obs, lid, prio, grade)
@@ -175,7 +181,7 @@ class Engine:
                 kind = self._transition_kind(old, new)
                 if kind and not bootstrap:
                     if self._alert(kind, product=product, store_code=obs.store_code, listing_id=lid, priority=prio,
-                                   message=self._msg(kind, obs, prio, grade), url=obs.url, dedupe=f"{kind}:{lid}"):
+                                   message=self._msg(kind, obs, product, grade), url=obs.url, dedupe=f"{kind}:{lid}"):
                         events.append(kind)
             else:
                 updates.update(pending_availability=new, pending_count=count)
@@ -199,7 +205,7 @@ class Engine:
     def _check_target(self, product, obs: Observation, lid: int, prio: str, grade: str) -> list[str]:
         target = product["target_price"]
         if target and obs.price is not None and obs.price <= target and obs.availability in BUYABLE:
-            msg = self._msg("TARGET_PRICE", obs, prio, grade, target=target)
+            msg = self._msg("TARGET_PRICE", obs, product, grade, target=target)
             if self._alert("TARGET_PRICE", product=product, store_code=obs.store_code, listing_id=lid, priority=prio,
                            message=msg, url=obs.url, dedupe=f"TARGET:{lid}:{obs.price}"):
                 return ["TARGET_PRICE"]
@@ -245,16 +251,9 @@ class Engine:
                  ann.release_date, now_iso()))
         if bootstrap:
             return []
-        lines = [f"POKÉRADAR MX — NUEVO ANUNCIO OFICIAL", "", ann.title]
-        if ann.expansion:
-            lines.append(f"Expansión: {ann.expansion}")
-        if ann.release_date:
-            lines.append(f"Fecha de lanzamiento: {ann.release_date}")
-        if ann.products:
-            lines.append("Productos: " + ", ".join(ann.products))
-        lines += ["Fuente: The Pokémon Company (press.pokemon.com) — Confianza: Alta"]
+        msg = present.announcement_html(ann.title, ann.expansion, ann.release_date, ann.products)
         prio = "P0" if classify.is_anniversary(ann.title) else "P1"
-        self._alert("OFFICIAL_ANNOUNCEMENT", store_code=store_code, priority=prio, message="\n".join(lines),
+        self._alert("OFFICIAL_ANNOUNCEMENT", store_code=store_code, priority=prio, message=msg,
                     url=ann.official_url, dedupe=f"ANN:{ann.official_url}")
         return ["OFFICIAL_ANNOUNCEMENT"]
 
@@ -268,16 +267,9 @@ class Engine:
               REMOVED: "Retirado", UNKNOWN: "Desconocido"}
     CONFIDENCE = {"A": "Alta", "B": "Alta", "C": "Media", "D": "Baja", "E": "Muy baja (sospechosa)"}
 
-    def _msg(self, kind: str, obs: Observation, prio: str, grade: str, old_price=None, target=None) -> str:
-        store_name = self.s.stores.get(obs.store_code, {}).get("name", obs.store_code)
-        price = f"${obs.price:,.0f} {obs.currency}" if obs.price is not None else "N/D"
-        if old_price:
-            price += f" (antes ${old_price:,.0f})"
-        lines = [f"POKÉRADAR MX — {self.TITLES.get(kind, kind)}", "",
-                 f"Producto: {obs.title}", f"Tienda: {store_name}", f"Precio: {price}"]
-        if target:
-            lines.append(f"Precio objetivo: ${target:,.0f} MXN")
-        lines += [f"Vendedor: {obs.seller or store_name}", f"Estado: {self.STATUS.get(obs.availability, obs.availability)}",
-                  f"Prioridad: {prio}", f"Confianza de la fuente: {self.CONFIDENCE.get(grade, 'N/D')} ({grade})",
-                  f"Hora de detección: {datetime.now(MX_TZ).strftime('%H:%M')}"]
-        return "\n".join(lines)
+    def _msg(self, kind: str, obs: Observation, product, grade: str, old_price=None, target=None) -> str:
+        store_name = self.s.stores.get(obs.store_code, {}).get("name", obs.store_code).split(" —")[0]
+        direct = obs.seller_type in ("first_party", "official_store")
+        return present.alert_html(kind, title=obs.title, store=store_name, price=obs.price, old_price=old_price,
+                                  target=target, category=product["category"], priority=product["priority"],
+                                  seller=(store_name if obs.seller_type == "first_party" else obs.seller), direct=direct)

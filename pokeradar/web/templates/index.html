@@ -72,7 +72,7 @@ svg.spark{width:100%;height:60px}
   <div class="list">
   {% for a in alerts %}
     <div class="card"><div class="row"><span class="m">{{ a.timestamp[:16].replace('T',' ') }} UTC · {{ a.store_name or '' }}</span>{% if a.priority %}<span class="pill {{ a.priority }}">{{ a.priority }}</span>{% endif %}</div>
-      <pre>{{ a.message }}</pre>{% if a.url %}<p><a class="btn" href="{{ a.url }}" target="_blank" rel="noopener">Abrir producto</a></p>{% endif %}</div>
+      <pre>{{ a.message|plain }}</pre>{% if a.url %}<p><a class="btn" href="{{ a.url }}" target="_blank" rel="noopener">Abrir producto</a></p>{% endif %}</div>
   {% else %}<div class="empty">Sin alertas todavía. La primera pasada de cada tienda solo registra el estado actual.</div>{% endfor %}
   </div>
 </section>

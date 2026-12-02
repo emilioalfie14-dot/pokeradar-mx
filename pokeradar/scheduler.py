@@ -70,9 +70,18 @@ class Radar:
         self.conn = connect(settings.db_path)
         sync_stores(self.conn, settings.stores)
         self.engine = Engine(self.conn, settings)
+        self._reclassify()
         self.ctx = Context(self.conn, settings, self.engine, log)
         self.client = SafeClient(settings.user_agent, settings.allowed_domains, transport=transport)
         self.backoff: dict[str, float] = {}
+
+    def _reclassify(self) -> None:
+        """Aplica las reglas de categoría/prioridad vigentes a productos ya guardados."""
+        from . import classify
+        for r in self.conn.execute("SELECT id, name FROM products").fetchall():
+            cat, _ = classify.category_of(r["name"])
+            self.conn.execute("UPDATE products SET category=?, priority=? WHERE id=?",
+                              (cat, classify.priority_of(r["name"]), r["id"]))
 
     def due_stores(self) -> list[str]:
         out = []
@@ -81,6 +90,8 @@ class Radar:
                 continue
             if time.time() < self.backoff.get(code, 0):
                 continue
+            if cfg.get("method") == "mercadolibre_api" and not self._ml_ready():
+                continue      # se activa solo en cuanto autorices Mercado Libre
             row = self.conn.execute("SELECT last_run_at FROM stores WHERE code=?", (code,)).fetchone()
             last = datetime.fromisoformat(row["last_run_at"]).timestamp() if row and row["last_run_at"] else 0
             if time.time() - last >= int(cfg.get("interval_seconds", 600)):
@@ -118,7 +129,37 @@ class Radar:
                  f"eventos={events or 'ninguno'}")
         return events
 
+    def _ml_setup(self) -> None:
+        """Autorización de Mercado Libre desde GitHub (inputs del workflow), sin necesidad de computadora."""
+        import os
+        from .monitors.mercadolibre import TOKEN_KEY, MercadoLibreMonitor, exchange_code, item_id_from_url
+        code = (os.getenv("ML_AUTH_CODE") or "").strip()
+        if code:
+            try:
+                self.ctx.kv_set(TOKEN_KEY, exchange_code(self.client, self.s, code))
+                self.log("[mercadolibre] ✓ autorizado")
+            except Exception as exc:
+                self.log(f"[mercadolibre] ✗ no se pudo autorizar (el código dura ~10 min y sirve una vez): {exc}")
+        url = (os.getenv("ML_STORE_URL") or "").strip()
+        if url and item_id_from_url(url) and "mercadolibre" in self.s.stores:
+            mon = MercadoLibreMonitor("mercadolibre", self.s.stores["mercadolibre"], self.client, self.ctx)
+            try:
+                it = mon._get(f"/items/{item_id_from_url(url)}")
+                if it.get("official_store_id"):
+                    ids = set(self.ctx.kv_get("ml_official_store_ids", [])) | {it["official_store_id"]}
+                    self.ctx.kv_set("ml_official_store_ids", sorted(ids))
+                    self.log(f"[mercadolibre] ✓ tienda oficial fijada: {it['official_store_id']} ({it.get('title')})")
+                else:
+                    self.log(f"[mercadolibre] ✗ esa publicación NO es de tienda oficial: {it.get('title')}")
+            except Exception as exc:
+                self.log(f"[mercadolibre] ✗ no pude leer la publicación: {exc}")
+
+    def _ml_ready(self) -> bool:
+        import os
+        return bool(self.ctx.kv_get("ml_token") or os.getenv("ML_REFRESH_TOKEN"))
+
     def tick(self) -> None:
+        self._ml_setup()
         codes = self.due_stores()
         if codes:
             # La descarga va en paralelo (una tienda no frena a otra); la escritura en BD es secuencial.
@@ -136,32 +177,30 @@ class Radar:
         self._reports()
 
     def _hello(self) -> None:
-        """Un solo mensaje al encender el radar: confirma que Telegram funciona y qué tiendas responden."""
-        if self.ctx.kv_get("hello_sent") or not alerts.channels(self.s):
+        """Al encender (y tras cada rediseño) manda un resumen: qué hay disponible y dónde."""
+        if self.ctx.kv_get("summary_v2_sent") or not alerts.channels(self.s):
             return
-        rows = self.conn.execute("SELECT s.name, s.monitoring_status, (SELECT COUNT(*) FROM listings l "
-                                 "WHERE l.store_id=s.id) n FROM stores s WHERE s.monitoring_status!='disabled' "
-                                 "ORDER BY s.name").fetchall()
-        if not rows or any(r["monitoring_status"] == "pending" for r in rows):
+        skip = "" if self._ml_ready() else " AND method!='mercadolibre_api'"
+        if self.conn.execute(f"SELECT 1 FROM stores WHERE monitoring_status='pending'{skip}").fetchone():
             return
-        icon = {"ok": "✅", "error": "⚠️", "blocked": "⛔"}
-        lines = ["POKÉRADAR MX — ENCENDIDO ✅", "", "Ya estoy vigilando. Primera revisión:"]
-        lines += [f"{icon.get(r['monitoring_status'], '•')} {r['name']}: {r['n']} productos" for r in rows]
-        lines += ["", "Desde ahora te aviso de restocks, preventas, productos nuevos y bajas de precio."]
-        self.conn.execute("INSERT INTO alerts(alert_type,priority,message,dedupe_key,timestamp) VALUES(?,?,?,?,?)",
-                          ("HELLO", "P3", "\n".join(lines), "HELLO", now_iso()))
-        alerts.dispatch_pending(self.conn, self.s, self.log)
-        if self.conn.execute("SELECT status FROM alerts WHERE dedupe_key='HELLO'").fetchone()[0] == "sent":
-            self.ctx.kv_set("hello_sent", True)
+        self._send_summary("SUMMARY:hello")
+        if self.conn.execute("SELECT status FROM alerts WHERE dedupe_key='SUMMARY:hello'").fetchone()[0] == "sent":
+            self.ctx.kv_set("summary_v2_sent", True)
         else:
-            self.conn.execute("DELETE FROM alerts WHERE dedupe_key='HELLO'")   # se reintenta en la próxima vuelta
+            self.conn.execute("DELETE FROM alerts WHERE dedupe_key='SUMMARY:hello'")
+
+    def _send_summary(self, key: str) -> None:
+        from .present import summary_html
+        self.conn.execute("INSERT INTO alerts(alert_type,priority,message,url,dedupe_key,timestamp) VALUES(?,?,?,?,?,?)",
+                          ("SUMMARY", "P0", summary_html(self.conn, self.s.site_url), self.s.site_url, key, now_iso()))
+        alerts.dispatch_pending(self.conn, self.s, self.log)
 
     def _reports(self) -> None:
         now = datetime.now(MX)
         hour = int(self.s.raw.get("report_hour", 9))
         if now.hour == hour:
             if self.ctx.kv_get("report_daily") != now.date().isoformat():
-                self._send_report(24)
+                self._send_summary(f"SUMMARY:{now.date().isoformat()}")
                 self.ctx.kv_set("report_daily", now.date().isoformat())
             if now.weekday() == 0 and self.ctx.kv_get("report_weekly") != now.date().isoformat():
                 self._send_report(24 * 7)
