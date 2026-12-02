@@ -65,6 +65,18 @@ def alert_html(kind: str, *, title: str, store: str, price, old_price=None, targ
     return "\n".join(lines)
 
 
+def deal_html(*, title, store, price, ref, ref_src, category, preorder) -> str:
+    diff = (price - ref) / ref * 100
+    vs = f"{abs(diff):.0f}% {'abajo' if diff < 0 else 'arriba'} del retail" if abs(diff) >= 1 else "igual al retail"
+    lines = ["💎 <b>OFERTA EN REVENDEDOR</b>", f"🏬 <b>{esc(store)}</b>", "", f"<b>{esc(title)}</b>", "",
+             f"💰 <b>{money(price)} MXN</b>{' · preventa' if preorder else ''}",
+             f"📊 Retail de referencia: {money(ref)} ({esc(ref_src)}) → <b>{esc(vs)}</b>",
+             f"📦 {esc(CATEGORY_ES.get(category, category))}",
+             "⚠️ Es revendedor, no venta directa. Revisa condiciones antes de comprar.",
+             f"🕑 {datetime.now(MX).strftime('%H:%M')}"]
+    return "\n".join(lines)
+
+
 def announcement_html(title, expansion, release_date, products) -> str:
     lines = ["📣 <b>ANUNCIO OFICIAL POKÉMON</b>", "", f"<b>{esc(title)}</b>"]
     if expansion:
@@ -196,6 +208,7 @@ FILTER_CSS = """
 .search input{flex:1;background:#0f1218;border:1px solid var(--line);color:var(--t);border-radius:12px;padding:9px 12px;font-size:16px}
 .search button{background:#232a36;color:#c9d3ea;border:0;border-radius:12px;padding:0 12px;font-size:14px}
 .chip.new{background:#2b1f4d;color:#cbb6ff}
+.chip.deal{background:#0f3b44;color:#5fe3f5}
 .hide{display:none!important}
 .noresults{display:none;color:var(--m);text-align:center;padding:24px;border:1px dashed var(--line);border-radius:16px;margin-top:10px}
 """
@@ -247,6 +260,44 @@ FILTER_JS = r"""
 </script>"""
 
 
+def current_deals(conn, settings) -> list[dict]:
+    """Publicaciones de revendedores disponibles con precio dentro del margen sobre el retail de referencia."""
+    margin = float(settings.raw.get("reseller_deal_margin_pct", 10))
+    defaults = settings.raw.get("retail_reference_mxn") or {}
+    rows = conn.execute("""
+        SELECT l.*, p.category, p.priority, s.name store_name, s.code store_code,
+          (SELECT MIN(x.price) FROM listings x WHERE x.product_id=l.product_id AND x.price IS NOT NULL
+             AND x.seller_type IN ('first_party','official_store')) ref_direct
+        FROM listings l JOIN products p ON p.id=l.product_id JOIN stores s ON s.id=l.store_id
+        WHERE l.seller_type='reseller' AND l.availability IN ('available','preorder') AND l.price IS NOT NULL
+          AND p.priority IN ('P0','P1','P2')""").fetchall()
+    out = []
+    for r in rows:
+        ref = r["ref_direct"] or defaults.get(r["category"])
+        if ref and r["price"] <= ref * (1 + margin / 100):
+            d = dict(r); d["ref"] = float(ref); d["pct"] = (r["price"] - ref) / ref * 100
+            out.append(d)
+    return sorted(out, key=lambda d: d["pct"])
+
+
+def _deals_section(conn, settings) -> str:
+    deals = current_deals(conn, settings)
+    resellers = [c.get("name") for c in settings.stores.values() if c.get("reseller") and c.get("enabled")]
+    head = (f'<h2>💎 Revendedores cerca de retail</h2><div class="note">Vigilando: {esc(", ".join(resellers))}. '
+            f'Solo se muestran precios hasta {settings.raw.get("reseller_deal_margin_pct", 10)}% arriba del retail.</div>')
+    if not deals:
+        return head + '<div class="store"><div class="empty">Ahorita ningún revendedor está cerca del precio retail.</div></div>'
+    items = []
+    for d in deals:
+        img = f'<img src="{esc(d["image_url"])}" alt="" loading="lazy">' if d["image_url"] else '<div class="noimg">💎</div>'
+        vs = f'{abs(d["pct"]):.0f}% {"abajo" if d["pct"] < 0 else "arriba"} del retail' if abs(d["pct"]) >= 1 else "= retail"
+        items.append(f'<a class="item deal" href="{esc(d["url"])}" target="_blank" rel="noopener">{img}<div class="info">'
+                     f'<div class="title">{esc(d["title"])}</div><div class="meta"><span class="price">{money(d["price"])}</span>'
+                     f'<span class="chip deal">{esc(vs)}</span><span class="chip">{esc(d["store_name"])}</span>'
+                     f'<span class="chip">retail {money(d["ref"])}</span></div></div><span class="go">›</span></a>')
+    return head + '<div class="store">' + "".join(items) + "</div>"
+
+
 def render_site(conn, settings) -> str:
     now = datetime.now(MX).strftime("%d/%m/%Y %H:%M")
     stores = conn.execute("SELECT * FROM stores ORDER BY name").fetchall()
@@ -270,7 +321,7 @@ def render_site(conn, settings) -> str:
     n_new = sum(1 for r in rows if r["id"] in new_ids)
     n_pre = sum(1 for r in rows if r["availability"] == "preorder")
     n_out = sum(1 for r in rows if r["availability"] not in ("available", "preorder"))
-    shops = [s for s in stores if s["source_type"] != "official_news"]
+    shops = [s for s in stores if s["source_type"] != "official_news" and not settings.stores.get(s["code"], {}).get("reseller")]
     watching = sum(1 for s in shops if s["monitoring_status"] != "disabled")
     code_of = {s["id"]: s["code"] for s in stores}
 
@@ -338,6 +389,7 @@ def render_site(conn, settings) -> str:
         parts += [_item_html(r, r["id"] in new_ids, code_of[s["id"]]) for r in items]
         parts.append("</details>")
 
+    parts.append(_deals_section(conn, settings))
     ann = conn.execute("SELECT * FROM official_announcements ORDER BY COALESCE(release_date, announcement_date) DESC LIMIT 6").fetchall()
     if ann:
         parts.append('<h2>Anuncios oficiales de Pokémon</h2><div class="card-list">')

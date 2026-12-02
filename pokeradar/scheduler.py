@@ -109,7 +109,7 @@ class Radar:
         mon = REGISTRY[cfg["method"]](code, cfg, self.client, self.ctx)
         result = mon.run()
         # Solo venta directa de la tienda (o tienda oficial de la marca): fuera revendedores.
-        if cfg.get("only_first_party", self.s.raw.get("only_first_party", True)):
+        if not cfg.get("reseller") and cfg.get("only_first_party", self.s.raw.get("only_first_party", True)):
             keep = {"first_party", "official_store"}
             before = len(result.observations)
             result.observations = [o for o in result.observations if o.seller_type in keep]

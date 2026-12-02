@@ -118,7 +118,52 @@ class Engine:
             raise
         return events
 
+    # ------------------------------------------------------------------ revendedores
+    def retail_reference(self, product) -> tuple[float | None, str]:
+        """Precio de referencia 'retail': el más bajo visto en venta directa (Liverpool, Juguetron, Walmart…)
+        para el mismo producto; si no hay, el precio típico de la categoría configurado."""
+        r = self.conn.execute(
+            "SELECT MIN(l.price) p FROM listings l WHERE l.product_id=? AND l.price IS NOT NULL "
+            "AND l.seller_type IN ('first_party','official_store')", (product["id"],)).fetchone()
+        if r and r["p"]:
+            return float(r["p"]), "precio en tienda oficial"
+        ref = (self.s.raw.get("retail_reference_mxn") or {}).get(product["category"])
+        return (float(ref), "precio retail típico") if ref else (None, "")
+
+    def _check_deal(self, sid: int, lid: int, product, obs: Observation) -> list[str]:
+        if obs.price is None or obs.availability not in ("available", "preorder") or not classify.is_pokemon_tcg(obs.title):
+            return []      # también descarta apartados/anticipos aunque llegaran hasta aquí
+        ref, src = self.retail_reference(product)
+        if not ref:
+            return []
+        margin = float(self.s.raw.get("reseller_deal_margin_pct", 10))
+        if obs.price > ref * (1 + margin / 100):
+            return []
+        store_name = self.s.stores.get(obs.store_code, {}).get("name", obs.store_code)
+        msg = present.deal_html(title=obs.title, store=store_name, price=obs.price, ref=ref, ref_src=src,
+                                category=product["category"], preorder=obs.availability == "preorder")
+        if self._alert("DEAL", product=product, store_code=obs.store_code, listing_id=lid, priority=product["priority"],
+                       message=msg, url=obs.url, dedupe=f"DEAL:{lid}:{obs.price}"):
+            return ["DEAL"]
+        return []
+
+    def _is_reseller(self, store_code: str) -> bool:
+        return bool(self.s.stores.get(store_code, {}).get("reseller"))
+
     def _process_observation(self, sid: int, obs: Observation, bootstrap: bool) -> list[str]:
+        if self._is_reseller(obs.store_code):
+            return self._process_reseller(sid, obs)
+        return self._process_direct(sid, obs, bootstrap)
+
+    def _process_reseller(self, sid: int, obs: Observation) -> list[str]:
+        """Revendedores: se guarda precio e historial, pero SOLO se avisa cuando el precio está cerca del retail."""
+        self._process_direct(sid, obs, bootstrap=True)       # registra precio/historial sin alertas normales
+        row = self.conn.execute("SELECT id, product_id FROM listings WHERE store_id=? AND external_id=?",
+                                (sid, obs.external_id)).fetchone()
+        product = self.conn.execute("SELECT * FROM products WHERE id=?", (row["product_id"],)).fetchone()
+        return self._check_deal(sid, row["id"], product, obs)
+
+    def _process_direct(self, sid: int, obs: Observation, bootstrap: bool) -> list[str]:
         ts = now_iso()
         product = self._product_for(obs)
         cur = self.conn.execute("SELECT * FROM listings WHERE store_id=? AND external_id=?",

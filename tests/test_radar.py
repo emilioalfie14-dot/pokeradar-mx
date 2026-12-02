@@ -407,3 +407,33 @@ def test_special_alert_levels(radar, monkeypatch):
     assert "RESTOCK" in photo["caption"] and photo["reply_markup"]["inline_keyboard"][0][0]["text"] == "🛒 COMPRAR AHORA"
     normal = [p for m, p in calls if m == "sendMessage"]
     assert len(normal) == 1 and "Booster Bundle" in normal[0]["text"] and normal[0]["disable_notification"] is False
+
+
+def test_reseller_deals_only_near_retail(radar):
+    """Revendedores: no avisa de cada producto; solo si el precio está cerca del retail. Ignora apartados."""
+    from pokeradar import present
+    radar.s.stores["colecciona"]["enabled"] = True
+    obs = lambda ext, title, price: Observation("colecciona", ext, f"https://colecciona.mx/products/{ext}", title,
+                                                AVAILABLE, price, seller_type="reseller")
+    # referencia de venta directa: Liverpool vende la ETB de Delta Reign en $999
+    radar.engine.process("liverpool", MonitorResult(observations=[Observation(
+        "liverpool", "L1", "https://www.liverpool.com.mx/1", "Pokémon TCG Delta Reign Elite Trainer Box", AVAILABLE, 999.0,
+        seller_type="first_party")]), bootstrap=True)
+    radar.engine.process("colecciona", MonitorResult(observations=[
+        obs("a", "Pokémon TCG Delta Reign Elite Trainer Box Español", 1049.0),     # +5% -> oferta
+        obs("b", "Pokémon TCG Black Bolt Booster Bundle", 1299.0),                 # muy caro -> nada
+        obs("c", "(APARTADO) Pokémon TCG Flowing Fists ETB", 90.0),                # apartado -> ignorado
+    ]))
+    rows = [r[0] for r in radar.conn.execute("SELECT alert_type FROM alerts")]
+    assert rows == ["DEAL"]
+    msg = radar.conn.execute("SELECT message FROM alerts").fetchone()[0]
+    assert "OFERTA EN REVENDEDOR" in msg and "$999" in msg and "5% arriba" in msg
+    deals = present.current_deals(radar.conn, radar.s)
+    assert [d["external_id"] for d in deals] == ["a"]
+    html = present.render_site(radar.conn, radar.s)
+    assert "Revendedores cerca de retail" in html
+    body = html[html.index("<main>"):html.index("Revendedores cerca")]
+    assert "colecciona.mx/products" not in body            # los revendedores no se mezclan con venta directa
+    # baja a precio aún mejor -> nueva alerta
+    radar.engine.process("colecciona", MonitorResult(observations=[obs("a", "Pokémon TCG Delta Reign Elite Trainer Box Español", 949.0)]))
+    assert [r[0] for r in radar.conn.execute("SELECT alert_type FROM alerts")] == ["DEAL", "DEAL"]

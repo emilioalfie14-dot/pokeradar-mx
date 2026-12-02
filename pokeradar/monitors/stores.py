@@ -41,7 +41,8 @@ class ShopifyMonitor(Monitor):
                         store_code=self.code, external_id=f"{p['id']}:{v['id']}",
                         url=f"{base}/products/{p['handle']}" + (f"?variant={v['id']}" if len(variants) > 1 else ""),
                         title=full, availability=AVAILABLE if v.get("available") else OUT_OF_STOCK,
-                        price=parse_price(v.get("price")), seller=self.cfg["name"], seller_type="first_party",
+                        price=parse_price(v.get("price")), seller=self.cfg["name"],
+                        seller_type="reseller" if self.cfg.get("reseller") else "first_party",
                         image_url=img, gtin=v.get("barcode") or None, sku=v.get("sku") or None))
             if len(products) < 250:
                 break

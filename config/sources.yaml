@@ -17,6 +17,10 @@ allowed_domains:
   - costco.com.mx
   - soriana.com
   - sams.com.mx
+  - themexcollector.com
+  - wunderbox.com.mx
+  - colecciona.mx
+  - kantocards.com
   - pokemon.com
   - press.pokemon.com
 
@@ -43,6 +47,14 @@ seed_expansions:
   - Destined Rivals
   - Black Bolt
   - White Flare
+
+# Revendedores: solo avisar cuando el precio esté hasta este % arriba del retail (o abajo).
+reseller_deal_margin_pct: 10
+# Retail típico en MXN por categoría (se usa cuando no hay precio de venta directa del mismo producto).
+retail_reference_mxn:
+  elite_trainer_box: 1000
+  booster_bundle: 560
+  booster_box: 3000
 
 engine:
   # Bajas de precio menores a esto no generan alerta (salvo precio objetivo).
@@ -149,6 +161,49 @@ stores:
     enabled: false
     quick_links:
       - https://www.sams.com.mx/search?q=pokemon%20tcg
+
+  # ---------------- Revendedores (solo precio: avisan si están cerca del retail) ----------------
+  themexcollector:
+    name: The Mex Collector
+    official_domain: themexcollector.com
+    source_type: reseller
+    method: shopify
+    reseller: true
+    enabled: true
+    interval_seconds: 1200
+    base_url: https://themexcollector.com
+    collection_handle: pokemon
+
+  wunderbox:
+    name: Wunderbox
+    official_domain: wunderbox.com.mx
+    source_type: reseller
+    method: shopify
+    reseller: true
+    enabled: true
+    interval_seconds: 1200
+    base_url: https://www.wunderbox.com.mx
+
+  colecciona:
+    name: Colecciona
+    official_domain: colecciona.mx
+    source_type: reseller
+    method: shopify
+    reseller: true
+    enabled: true
+    interval_seconds: 1200
+    base_url: https://colecciona.mx
+    collection_handle: pokemon
+
+  kantocards:
+    name: Kanto Cards
+    official_domain: kantocards.com
+    source_type: reseller
+    method: shopify
+    reseller: true
+    enabled: true
+    interval_seconds: 1200
+    base_url: https://kantocards.com
 
   amazon:
     name: Amazon México — vendido por Amazon

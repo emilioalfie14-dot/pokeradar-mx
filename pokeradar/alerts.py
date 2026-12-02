@@ -13,7 +13,7 @@ from .present import strip_tags
 
 SPECIAL_CATEGORIES = {"elite_trainer_box", "collection_box", "ultra_premium_collection"}
 RESTOCK_TYPES = {"RESTOCK", "PREORDER_TO_AVAILABLE"}
-LISTING_TYPES = {"RESTOCK", "NEW_LISTING", "PREORDER", "PREORDER_TO_AVAILABLE", "PRICE_DROP", "TARGET_PRICE"}
+LISTING_TYPES = {"RESTOCK", "NEW_LISTING", "PREORDER", "PREORDER_TO_AVAILABLE", "PRICE_DROP", "TARGET_PRICE", "DEAL"}
 
 
 def classify_alert(a, category: str | None) -> str:
@@ -23,6 +23,8 @@ def classify_alert(a, category: str | None) -> str:
         return "normal"
     if a["priority"] == "P3":
         return "quiet"
+    if a["alert_type"] == "DEAL":
+        return "normal"
     if category in SPECIAL_CATEGORIES or a["priority"] == "P0" or a["alert_type"] in RESTOCK_TYPES:
         return "special"
     return "normal"
