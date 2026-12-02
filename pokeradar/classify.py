@@ -43,6 +43,16 @@ NOT_TCG = [r"peluche", r"plush", r"figura", r"funko", r"videojuego", r"nintendo 
            r"apartado", r"anticipo", r"apertura", r"en vivo", r"\bcase\b", r"mayoreo", r"\bbulk\b", r"aleatori",
            r"\bmicas?\b", r"\bpines?\b", r"\blote\b"]
 
+# Ediciones asiáticas: producto y precio distintos al retail de México; no cuentan como oferta.
+ASIAN_EDITION = [r"\bchino\b", r"chinese", r"\bs-?chinese", r"japon", r"japanese", r"\bjp\b", r"coreano", r"korean",
+                 r"gemstone"]
+
+
+def is_asian_edition(title: str) -> bool:
+    t = norm(title)
+    return any(re.search(p, t) for p in ASIAN_EDITION)
+
+
 PRIORITY_ORDER = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
 
 

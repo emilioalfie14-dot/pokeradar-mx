@@ -423,6 +423,7 @@ def test_reseller_deals_only_near_retail(radar):
         obs("a", "Pokémon TCG Delta Reign Elite Trainer Box Español", 1049.0),     # +5% -> oferta
         obs("b", "Pokémon TCG Black Bolt Booster Bundle", 1299.0),                 # muy caro -> nada
         obs("c", "(APARTADO) Pokémon TCG Flowing Fists ETB", 90.0),                # apartado -> ignorado
+        obs("d", "Pokémon TCG - Gemstone - Booster Box - Vol.5 - Chino", 1590.0),  # edición china -> no es oferta
     ]))
     rows = [r[0] for r in radar.conn.execute("SELECT alert_type FROM alerts")]
     assert rows == ["DEAL"]

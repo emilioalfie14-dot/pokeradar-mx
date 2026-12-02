@@ -131,7 +131,8 @@ class Engine:
         return (float(ref), "precio retail típico") if ref else (None, "")
 
     def _check_deal(self, sid: int, lid: int, product, obs: Observation) -> list[str]:
-        if obs.price is None or obs.availability not in ("available", "preorder") or not classify.is_pokemon_tcg(obs.title):
+        if obs.price is None or obs.availability not in ("available", "preorder") or not classify.is_pokemon_tcg(obs.title) \
+                or classify.is_asian_edition(obs.title):
             return []      # también descarta apartados/anticipos aunque llegaran hasta aquí
         ref, src = self.retail_reference(product)
         if not ref:
