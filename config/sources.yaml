@@ -100,8 +100,8 @@ stores:
     featured: 1                  # ⭐ siempre hasta arriba en la página
     alert_min_priority: P3       # avisar de CUALQUIER producto TCG vendido por Liverpool
     interval_seconds: 300
-    max_pages: 4
-    queries: ["pokemon tcg", "pokemon elite trainer", "pokemon booster", "cartas pokemon"]
+    max_pages: 5
+    queries: ["pokemon tcg", "pokemon elite trainer", "cartas pokemon"]   # búsquedas acotadas: así ve TODOS los resultados
 
   palacio:
     name: El Palacio de Hierro
