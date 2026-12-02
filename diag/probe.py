@@ -1,27 +1,29 @@
-import httpx, re, sys
+import httpx, re, sys, gzip
 sys.path.insert(0, ".")
-from bs4 import BeautifulSoup
+from urllib.robotparser import RobotFileParser
 from pokeradar.monitors.walmart import items_from_next_data
+from pokeradar.monitors.base import extract_jsonld_products
 UA = "PokeRadarMX/0.1 (monitor personal de inventario)"
-c = httpx.Client(headers={"User-Agent": UA, "Accept-Language": "es-MX,es;q=0.9"}, timeout=40, follow_redirects=True)
-t = c.get("https://www.soriana.com/buscar", params={"q": "pokemon"}).text
-s = BeautifulSoup(t, "html.parser")
-tiles = s.select(".product-tile")
-print("tiles", len(tiles))
-for tl in tiles[:30]:
-    a = tl.select_one("a[href$='.html']")
-    pid = tl.get("data-pid") or (tl.select_one("[data-pid]") or {}).get("data-pid")
-    name = tl.select_one("img[alt]")
-    price = tl.select_one(".price, .sales, [class*=price]")
-    btn = tl.select_one("button[class*=add-to-cart], button.add-to-cart")
-    txt = re.sub(r"\s+", " ", tl.get_text(" "))
-    print("-", pid, "|", name.get("alt") if name else None, "|", re.sub(r"\s+"," ",price.get_text(" "))[:40] if price else None,
-          "| btn:", (btn.get("disabled") is not None) if btn else None, "|", re.findall(r"(?i)agotado|sin existencia|no disponible|vendido por \S+", txt)[:2])
-pr = tiles[0].select_one("[class*=price]") if tiles else None
-print("PRICE HTML:", str(pr)[:800] if pr else None)
-u = "https://www.sams.com.mx/browse/exclusivo-online/juguetes/figuras-munecas-y-coleccionables/1770035_2100001_3020015"
-r = c.get(u); items = items_from_next_data(r.text)
-print("\nSAMS browse", r.status_code, "items", len(items), "pokemon", r.text.lower().count("pokemon"))
-for it in items[:40]:
-    if "pok" in (it.get("name") or "").lower():
-        print("-", it.get("name"), "|", it.get("sellerName"), "|", (it.get("availabilityStatusV2") or {}).get("value"), "|", (it.get("priceInfo") or {}).get("linePrice"))
+c = httpx.Client(headers={"User-Agent": UA, "Accept-Language": "es-MX,es;q=0.9"}, timeout=60, follow_redirects=True)
+rp = RobotFileParser(); rp.parse(c.get("https://www.sams.com.mx/robots.txt").text.splitlines())
+idx = c.get("https://www.sams.com.mx/productSitemap.xml")
+subs = re.findall(r"<loc>([^<]+)</loc>", idx.text)
+print("product sitemap entries:", len(subs), subs[:3])
+hits = []
+for sm in subs[:40]:
+    r = c.get(sm); body = r.content
+    if sm.endswith(".gz"):
+        try: body = gzip.decompress(body)
+        except Exception: pass
+    txt = body.decode("utf-8", "ignore")
+    urls = re.findall(r"<loc>([^<]+)</loc>", txt)
+    h = [u for u in urls if re.search(r"(?i)pokemon", u)]
+    hits += h
+    if not urls: print("sub", sm, r.status_code, txt[:200])
+print("pokemon product urls:", len(hits)); print("\n".join(hits[:25]))
+if hits:
+    u = hits[0]; print("allowed:", rp.can_fetch(UA, u))
+    r = c.get(u); it = items_from_next_data(r.text); ld = extract_jsonld_products(r.text)
+    print("page", r.status_code, "items", len(it), "ld", len(ld), "captcha", "captcha" in r.text.lower()[:20000])
+    if it: print({k: it[0].get(k) for k in ["name","sellerName","availabilityStatusV2","priceInfo","usItemId"]})
+    if ld: print(str(ld[0])[:600])
