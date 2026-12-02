@@ -78,6 +78,12 @@ class Radar:
     def _reclassify(self) -> None:
         """Aplica las reglas de categoría/prioridad vigentes a productos ya guardados."""
         from . import classify
+        from .monitors.pokemon_news import is_tcg
+        for r in self.conn.execute("SELECT id, title FROM official_announcements").fetchall():
+            if not is_tcg(r["title"]):
+                self.conn.execute("DELETE FROM official_announcements WHERE id=?", (r["id"],))
+                self.conn.execute("DELETE FROM alerts WHERE alert_type='OFFICIAL_ANNOUNCEMENT' AND message LIKE ?",
+                                  (f"%{r['title'][:40]}%",))
         for r in self.conn.execute("SELECT id, name FROM products").fetchall():
             cat, _ = classify.category_of(r["name"])
             self.conn.execute("UPDATE products SET category=?, priority=? WHERE id=?",

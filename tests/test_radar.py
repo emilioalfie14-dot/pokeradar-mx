@@ -378,3 +378,10 @@ def test_liverpool_and_walmart_alert_everything_and_go_first(radar):
     assert kinds == [("liverpool", "NEW_LISTING")]          # en Juguetibici el blister no avisa
     html = present.render_site(radar.conn, radar.s)
     assert html.index("Liverpool") < html.index("Walmart") < html.index("Juguetibici")
+
+
+def test_news_filter_excludes_videogames():
+    from pokeradar.monitors.pokemon_news import is_tcg
+    assert not is_tcg("Logo del Pase de Expansión de Pokémon Pokopia, Parte 2")
+    assert not is_tcg("Tráiler de Fusion Dual de Pokémon Trading Card Game Pocket")
+    assert is_tcg("Los Pokémon Megaevolución Z debutan en la expansión Mega Evolution—Flowing Fists de JCC Pokémon")
