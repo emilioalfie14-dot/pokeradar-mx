@@ -85,7 +85,8 @@ def available_by_store(conn, priorities=("P0", "P1", "P2")):
         FROM listings l JOIN products p ON p.id=l.product_id JOIN stores s ON s.id=l.store_id
         WHERE l.availability IN ('available','preorder') AND l.seller_type IN ('first_party','official_store')
           AND p.priority IN ({q})
-        ORDER BY s.name, p.priority, l.price""", priorities).fetchall()
+        ORDER BY CASE s.code WHEN 'liverpool' THEN 0 WHEN 'walmart' THEN 1 ELSE 2 END, s.name, p.priority, l.price""",
+        priorities).fetchall()
     out: dict[str, list] = {}
     for r in rows:
         out.setdefault(r["store_name"].split(" —")[0], []).append(r)
@@ -93,7 +94,7 @@ def available_by_store(conn, priorities=("P0", "P1", "P2")):
 
 
 def summary_html(conn, site_url: str | None) -> str:
-    groups = available_by_store(conn)
+    groups = available_by_store(conn, ("P0", "P1", "P2", "P3"))
     total = sum(len(v) for v in groups.values())
     lines = ["📡 <b>POKÉRADAR MX</b>", "Solo venta directa de las tiendas · cajas grandes y especiales", ""]
     if not groups:
@@ -101,7 +102,8 @@ def summary_html(conn, site_url: str | None) -> str:
     else:
         lines.append(f"<b>Disponible ahora ({total}):</b>")
         for store, items in groups.items():
-            lines.append(f"\n🏬 <b>{esc(store)}</b>")
+            star = "⭐ " if store in ("Liverpool", "Walmart México") else ""
+            lines.append(f"\n🏬 {star}<b>{esc(store)}</b>")
             for it in items[:6]:
                 tag = "📅 " if it["availability"] == "preorder" else ""
                 lines.append(f"• {tag}<a href=\"{esc(it['url'])}\">{esc(it['title'][:70])}</a> — {money(it['price'])}")
@@ -129,6 +131,7 @@ h1{margin:0;font-size:26px;letter-spacing:-.3px}h1 b{color:var(--y)}
 main{max-width:760px;margin:0 auto;padding:0 16px}
 h2{font-size:13px;color:var(--m);text-transform:uppercase;letter-spacing:.8px;margin:26px 2px 10px}
 .store{background:var(--card);border:1px solid var(--line);border-radius:18px;margin-bottom:12px;overflow:hidden}
+.store.fav{border-color:var(--y);box-shadow:0 0 0 1px rgba(255,203,5,.25)}
 .store>summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:14px 16px;font-weight:700;font-size:17px;cursor:pointer}
 .store>summary::-webkit-details-marker{display:none}
 .count{background:var(--g);color:#06210f;border-radius:999px;padding:2px 10px;font-size:14px}
@@ -172,10 +175,12 @@ def render_site(conn, settings) -> str:
     stores = conn.execute("SELECT * FROM stores ORDER BY CASE WHEN source_type='official_news' THEN 1 ELSE 0 END, name").fetchall()
     rows = conn.execute("""
         SELECT l.*, p.priority, p.category FROM listings l JOIN products p ON p.id=l.product_id
-        WHERE l.seller_type IN ('first_party','official_store') AND p.priority IN ('P0','P1','P2')
-          AND l.availability!='removed'
+        WHERE l.seller_type IN ('first_party','official_store') AND l.availability!='removed'
         ORDER BY CASE l.availability WHEN 'available' THEN 0 WHEN 'preorder' THEN 1 ELSE 2 END, p.priority, l.price
     """).fetchall()
+    # Productos chicos (P3) solo se muestran en tiendas marcadas para "avisar de todo" (Liverpool, Walmart).
+    show_all = {r["id"] for r in stores if settings.stores.get(r["code"], {}).get("alert_min_priority") == "P3"}
+    rows = [r for r in rows if r["priority"] != "P3" or r["store_id"] in show_all]
     by_store: dict[int, list] = {}
     for r in rows:
         by_store.setdefault(r["store_id"], []).append(r)
@@ -196,8 +201,9 @@ def render_site(conn, settings) -> str:
 <div class="kpi"><b>{watching}</b><span>tiendas vigiladas</span></div></div><main>
 <h2>¿Dónde hay? — por tienda</h2>"""]
     def order(s):
+        featured = settings.stores.get(s["code"], {}).get("featured")
         n = sum(1 for r in by_store.get(s["id"], []) if r["availability"] in ("available", "preorder"))
-        return (-n, s["monitoring_status"] == "disabled", s["name"])
+        return (featured or 99, -n, s["monitoring_status"] == "disabled", s["name"])
     for s in sorted(stores, key=order):
         if s["source_type"] == "official_news":
             continue
@@ -206,7 +212,8 @@ def render_site(conn, settings) -> str:
         disabled = s["monitoring_status"] == "disabled"
         status = {"ok": "", "error": " · ⚠️ sin respuesta", "blocked": " · ⛔ bloqueada", "pending": " · iniciando"}.get(
             s["monitoring_status"], "")
-        parts.append(f'<details class="store" {"open" if n_av else ""}><summary><span>{esc(s["name"].split(" —")[0])}'
+        star = "⭐ " if settings.stores.get(s["code"], {}).get("featured") else ""
+        parts.append(f'<details class="store{" fav" if star else ""}" {"open" if n_av or star else ""}><summary><span>{star}{esc(s["name"].split(" —")[0])}'
                      f'<span class="note">{esc(status)}</span></span><span class="count {"zero" if not n_av else ""}">'
                      f'{n_av if not disabled else "—"}</span></summary>')
         avail = [r for r in items if r["availability"] in ("available", "preorder")]
@@ -215,7 +222,8 @@ def render_site(conn, settings) -> str:
         elif disabled:
             links = settings.stores.get(s["code"], {}).get("quick_links", [])
             why = {"amazon": "Se vigila con Keepa (solo vendido por Amazon).",
-                   "palacio": "Su sitio bloquea revisiones automáticas (Cloudflare)."}.get(s["code"], "Revisión manual.")
+                   "palacio": "Su sitio bloquea revisiones automáticas (Cloudflare).",
+                   "sams": "Sam's prohíbe revisar su buscador y pide verificar identidad a los robots."}.get(s["code"], "Revisión manual.")
             parts.append(f'<div class="empty">{esc(why)} {"".join(f"<a href={chr(34)}{esc(u)}{chr(34)} style=color:var(--y)>Abrir tienda</a>" for u in links[:1])}</div>')
         else:
             parts.append('<div class="empty">Nada en venta directa ahora mismo. Te aviso en cuanto llegue.</div>')

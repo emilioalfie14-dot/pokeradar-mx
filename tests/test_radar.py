@@ -350,3 +350,31 @@ def test_mercadolibre_official_store_page(radar):
     assert o.external_id == "MLM3018016477" and o.price == 1599 and o.seller_type == "official_store"
     radar.engine.process("mercadolibre", MonitorResult(observations=obs))
     assert radar.conn.execute("SELECT seller_grade FROM listings").fetchone()[0] == "A"
+
+
+def test_soriana_tiles(radar):
+    from bs4 import BeautifulSoup
+    from pokeradar.monitors.retailers import SorianaMonitor
+    html = """<div class="product-tile" data-pid="11924212"><a href="/cartas-pokemon-tcg-mini-tin-en-espanol/11924212.html">
+      <img alt="Cartas Pokemon TCG Booster Bundle Ascended Heroes" data-src="https://www.soriana.com/x.jpg"/></a>
+      <span class="price-pdp" value="899.00">$899.00</span><button class="btn-add-to-cart" disabled>Agotado</button></div>
+      <div class="product-tile" data-pid="11929360"><a href="/lonchera-pokemon/11929360.html"><img alt="Lonchera Pokémon"/></a>
+      <span class="price-pdp" value="265.30">$265.30</span><button class="btn-add-to-cart">Agregar</button></div>"""
+    mon = SorianaMonitor("soriana", {"name": "Soriana"}, radar.client, radar.ctx)
+    obs = [o for o in (mon.parse_tile(t, "https://www.soriana.com") for t in BeautifulSoup(html, "html.parser").select(".product-tile")) if o]
+    assert len(obs) == 1 and obs[0].price == 899.0 and obs[0].availability == OUT_OF_STOCK
+    assert obs[0].url == "https://www.soriana.com/cartas-pokemon-tcg-mini-tin-en-espanol/11924212.html"
+
+
+def test_liverpool_and_walmart_alert_everything_and_go_first(radar):
+    """En Liverpool y Walmart avisa de CUALQUIER producto TCG (aunque sea chico) y aparecen hasta arriba."""
+    from pokeradar import present
+    small = lambda code, ext, url: Observation(code, ext, url, "Pokémon TCG Blister 3 sobres Ascended Heroes", AVAILABLE, 249.0,
+                                               seller_type="first_party")
+    for code, url in (("liverpool", "https://www.liverpool.com.mx/x"), ("juguetibici", "https://juguetibici.com/x")):
+        radar.engine.process(code, MonitorResult(), bootstrap=True)
+        radar.engine.process(code, MonitorResult(observations=[small(code, "s1", url)]), bootstrap=False)
+    kinds = [(r[0], r[1]) for r in radar.conn.execute("SELECT s.code, a.alert_type FROM alerts a JOIN stores s ON s.id=a.store_id")]
+    assert kinds == [("liverpool", "NEW_LISTING")]          # en Juguetibici el blister no avisa
+    html = present.render_site(radar.conn, radar.s)
+    assert html.index("Liverpool") < html.index("Walmart") < html.index("Juguetibici")

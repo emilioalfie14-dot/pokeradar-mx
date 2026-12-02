@@ -15,6 +15,8 @@ allowed_domains:
   - juguetibici.com
   - elpalaciodehierro.com
   - costco.com.mx
+  - soriana.com
+  - sams.com.mx
   - pokemon.com
   - press.pokemon.com
 
@@ -95,8 +97,11 @@ stores:
     source_type: retailer
     method: liverpool_search
     enabled: true
-    interval_seconds: 600
-    queries: ["pokemon tcg", "pokemon elite trainer", "pokemon booster"]
+    featured: 1                  # ⭐ siempre hasta arriba en la página
+    alert_min_priority: P3       # avisar de CUALQUIER producto TCG vendido por Liverpool
+    interval_seconds: 300
+    max_pages: 4
+    queries: ["pokemon tcg", "pokemon elite trainer", "pokemon booster", "cartas pokemon"]
 
   palacio:
     name: El Palacio de Hierro
@@ -127,6 +132,24 @@ stores:
     store_urls:
       - https://www.mercadolibre.com.mx/tienda/pokemon
 
+  soriana:
+    name: Soriana
+    official_domain: soriana.com
+    source_type: retailer
+    method: soriana_search
+    enabled: true
+    interval_seconds: 900
+    queries: ["pokemon tcg", "cartas pokemon", "pokemon elite trainer", "pokemon booster"]
+
+  sams:
+    name: Sam's Club
+    official_domain: sams.com.mx
+    source_type: retailer
+    method: manual               # robots.txt prohíbe su buscador y sus páginas piden "verifica tu identidad"
+    enabled: false
+    quick_links:
+      - https://www.sams.com.mx/search?q=pokemon%20tcg
+
   amazon:
     name: Amazon México — vendido por Amazon
     official_domain: amazon.com.mx
@@ -143,6 +166,8 @@ stores:
     source_type: retailer_marketplace
     method: walmart_first_party
     enabled: true
-    interval_seconds: 1800       # baja frecuencia: Walmart tiene protección antibot
+    featured: 2                  # ⭐ segundo en la página
+    alert_min_priority: P3       # avisar de CUALQUIER producto TCG vendido por Walmart
+    interval_seconds: 600        # Walmart tiene antibot: si bloquea, el radar se detiene solo y reintenta después
     category_urls:
       - https://www.walmart.com.mx/c/ftp/pokemon-tcg-tarjetas-coleccionables

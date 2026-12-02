@@ -73,8 +73,9 @@ class Engine:
     def _alert(self, alert_type: str, *, product=None, store_code=None, listing_id=None, priority=None,
                message: str, url: str | None, dedupe: str) -> bool:
         # Solo cajas grandes / especiales: productos chicos (P3) no generan alerta.
+        min_prio = self.s.stores.get(store_code or "", {}).get("alert_min_priority", self.min_prio)
         if priority and alert_type not in ("OFFICIAL_ANNOUNCEMENT", "TEST") and \
-                PRIO_RANK.get(priority, 3) > PRIO_RANK.get(self.min_prio, 2):
+                PRIO_RANK.get(priority, 3) > PRIO_RANK.get(min_prio, 2):
             return False
         since = (datetime.now(timezone.utc) - timedelta(minutes=self.dedupe_min)).replace(microsecond=0).isoformat()
         dup = self.conn.execute("SELECT 1 FROM alerts WHERE dedupe_key=? AND timestamp>=?", (dedupe, since)).fetchone()
