@@ -11,13 +11,66 @@ from .db import now_iso
 from .present import strip_tags
 
 
-def send_telegram(settings, text: str, url: str | None = None) -> None:
-    payload = {"chat_id": settings.telegram_chat_id, "text": text, "parse_mode": "HTML",
-               "link_preview_options": {"is_disabled": True}}
-    if url:
-        payload["reply_markup"] = {"inline_keyboard": [[{"text": "🛒 Abrir en la tienda", "url": url}]]}
-    r = httpx.post(f"https://api.telegram.org/bot{settings.telegram_token}/sendMessage", json=payload, timeout=15)
+SPECIAL_CATEGORIES = {"elite_trainer_box", "collection_box", "ultra_premium_collection"}
+RESTOCK_TYPES = {"RESTOCK", "PREORDER_TO_AVAILABLE"}
+LISTING_TYPES = {"RESTOCK", "NEW_LISTING", "PREORDER", "PREORDER_TO_AVAILABLE", "PRICE_DROP", "TARGET_PRICE"}
+
+
+def classify_alert(a, category: str | None) -> str:
+    """'special' = ETB, colecciones especiales, Ultra Premium, ediciones de aniversario (P0) o cualquier restock
+    de caja grande/especial (P0–P2). 'quiet' = productos chicos (llegan sin sonido). 'normal' = lo demás."""
+    if a["alert_type"] not in LISTING_TYPES:
+        return "normal"
+    if a["priority"] == "P3":
+        return "quiet"
+    if category in SPECIAL_CATEGORIES or a["priority"] == "P0" or a["alert_type"] in RESTOCK_TYPES:
+        return "special"
+    return "normal"
+
+
+SPECIAL_BANNER = {
+    "RESTOCK": "🚨🚨🚨 <b>¡RESTOCK! CORRE</b> 🚨🚨🚨",
+    "PREORDER_TO_AVAILABLE": "🚨🚨🚨 <b>¡YA SE PUEDE COMPRAR!</b> 🚨🚨🚨",
+    "PREORDER": "⭐⭐⭐ <b>PREVENTA ESPECIAL</b> ⭐⭐⭐",
+    "NEW_LISTING": "⭐⭐⭐ <b>ALERTA ESPECIAL</b> ⭐⭐⭐",
+}
+
+
+def _tg(settings, method: str, payload: dict) -> dict:
+    r = httpx.post(f"https://api.telegram.org/bot{settings.telegram_token}/{method}", json=payload, timeout=20)
     r.raise_for_status()
+    return r.json().get("result") or {}
+
+
+def send_telegram(settings, text: str, url: str | None = None, *, level: str = "normal", image_url: str | None = None,
+                  alert_type: str = "") -> None:
+    chat = settings.telegram_chat_id
+    markup = {"inline_keyboard": [[{"text": "🛒 COMPRAR AHORA" if level == "special" else "🛒 Abrir en la tienda",
+                                    "url": url}]]} if url else None
+    if level == "special":
+        banner = SPECIAL_BANNER.get(alert_type, "⭐⭐⭐ <b>ALERTA ESPECIAL</b> ⭐⭐⭐")
+        caption = f"{banner}\n\n{text}"
+        msg = None
+        if image_url and len(caption) <= 1024:
+            try:
+                msg = _tg(settings, "sendPhoto", {"chat_id": chat, "photo": image_url, "caption": caption,
+                                                  "parse_mode": "HTML", **({"reply_markup": markup} if markup else {})})
+            except Exception:
+                msg = None          # si la foto falla, va como texto
+        if msg is None:
+            msg = _tg(settings, "sendMessage", {"chat_id": chat, "text": caption, "parse_mode": "HTML",
+                                                "link_preview_options": {"is_disabled": True},
+                                                **({"reply_markup": markup} if markup else {})})
+        try:  # la deja fijada arriba del chat para que no se pierda
+            _tg(settings, "pinChatMessage", {"chat_id": chat, "message_id": msg["message_id"],
+                                             "disable_notification": True})
+        except Exception:
+            pass
+        return
+    _tg(settings, "sendMessage", {"chat_id": chat, "text": text, "parse_mode": "HTML",
+                                  "link_preview_options": {"is_disabled": True},
+                                  "disable_notification": level == "quiet",
+                                  **({"reply_markup": markup} if markup else {})})
 
 
 def send_email(settings, subject: str, text: str, url: str | None = None) -> None:
@@ -57,9 +110,13 @@ def dispatch_pending(conn, settings, log=print) -> int:
         ok = True
         if not ch:
             log("\n" + strip_tags(a["message"]) + (f"\nENLACE: {a['url']}" if a["url"] else "") + "\n")
+        info = conn.execute("SELECT p.category, l.image_url FROM listings l JOIN products p ON p.id=l.product_id "
+                            "WHERE l.id=?", (a["listing_id"],)).fetchone() if a["listing_id"] else None
+        level = classify_alert(a, info["category"] if info else None)
         if "telegram" in ch:
             try:
-                send_telegram(settings, a["message"], a["url"])
+                send_telegram(settings, a["message"], a["url"], level=level, alert_type=a["alert_type"],
+                              image_url=info["image_url"] if info else None)
             except Exception as exc:
                 ok = False
                 tok = settings.telegram_token or ""

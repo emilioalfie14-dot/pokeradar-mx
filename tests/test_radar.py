@@ -387,3 +387,23 @@ def test_news_filter_excludes_videogames():
     assert not is_tcg("Logo del Pase de Expansión de Pokémon Pokopia, Parte 2")
     assert not is_tcg("Tráiler de Fusion Dual de Pokémon Trading Card Game Pocket")
     assert is_tcg("Los Pokémon Megaevolución Z debutan en la expansión Mega Evolution—Flowing Fists de JCC Pokémon")
+
+
+def test_special_alert_levels(radar, monkeypatch):
+    """ETB, colecciones especiales y restocks: alerta especial (banner, foto, fijada). Chicos: sin sonido."""
+    from pokeradar import alerts as al
+    calls = []
+    monkeypatch.setattr(al, "_tg", lambda s, method, payload: calls.append((method, payload)) or {"message_id": 7})
+    radar.s.telegram_token, radar.s.telegram_chat_id = "1234567:" + "a" * 35, "99"
+    STATE["shopify"] = [shopify_product(1, "Pokémon TCG Black Bolt Elite Trainer Box", False, "1199.00")]
+    run(radar, "juguetibici")
+    STATE["shopify"][0]["variants"][0]["available"] = True                    # restock de ETB
+    STATE["shopify"].append(shopify_product(2, "Pokémon TCG Destined Rivals Booster Bundle", True, "899.00"))
+    run(radar, "juguetibici")
+    al.dispatch_pending(radar.conn, radar.s, log=lambda *a: None)
+    methods = [m for m, _ in calls]
+    assert methods.count("sendPhoto") == 1 and methods.count("pinChatMessage") == 1
+    photo = next(p for m, p in calls if m == "sendPhoto")
+    assert "RESTOCK" in photo["caption"] and photo["reply_markup"]["inline_keyboard"][0][0]["text"] == "🛒 COMPRAR AHORA"
+    normal = [p for m, p in calls if m == "sendMessage"]
+    assert len(normal) == 1 and "Booster Bundle" in normal[0]["text"] and normal[0]["disable_notification"] is False
