@@ -285,7 +285,7 @@ def current_deals(conn, settings) -> list[dict]:
         if not is_pokemon_tcg(r["title"]) or is_asian_edition(r["title"]):
             continue
         ref = r["ref_direct"] or defaults.get(r["category"])
-        if ref and r["price"] <= ref * (1 + margin / 100):
+        if ref and ref * 0.5 <= r["price"] <= ref * (1 + margin / 100):
             d = dict(r); d["ref"] = float(ref); d["pct"] = (r["price"] - ref) / ref * 100
             out.append(d)
     return sorted(out, key=lambda d: d["pct"])

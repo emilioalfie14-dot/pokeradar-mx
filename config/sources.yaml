@@ -209,6 +209,7 @@ stores:
     base_url: https://kantocards.com
     # Su catálogo completo tiene miles de cartas sueltas (daba error 429): solo producto sellado
     collection_handles: [booster-boxes, booster-bundle, etbs, 25-aniversario]
+    assume_pokemon: true         # en esas colecciones el título a veces no dice "Pokémon"
 
   amazon:
     name: Amazon México — vendido por Amazon

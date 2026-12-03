@@ -423,6 +423,7 @@ def test_reseller_alerts_only_good_discounts(radar):
         obs("b", "Pokémon TCG Black Bolt Booster Bundle", 1299.0),                 # caro -> nada
         obs("c", "(APARTADO) Pokémon TCG Flowing Fists ETB", 90.0),                # apartado -> ignorado
         obs("d", "Pokémon TCG - Gemstone - Booster Box - Vol.5 - Chino", 1590.0),  # edición china -> ignorado
+        obs("f", "Pokémon TCG Flowing Fists - Booster Box (ESPAÑOL)(PREVENTA)", 390.0),  # anticipo -> ignorado
         obs("e", "Pokémon TCG Destined Rivals Booster Bundle", 480.0),             # 14% abajo de 560 -> AVISA
     ]))
     assert [r[0] for r in radar.conn.execute("SELECT alert_type FROM alerts")] == ["DEAL"]

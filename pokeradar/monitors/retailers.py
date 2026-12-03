@@ -147,6 +147,10 @@ class LiverpoolMonitor(Monitor):
             while page <= int(self.cfg.get("max_pages", 4)):
                 path = "/tienda" if page == 1 else f"/tienda/page-{page}"
                 r = self.client.get(f"{base}{path}", params={"s": q})
+                if r.status_code == 404:      # Liverpool a veces responde 404 a una búsqueda: se salta esa vuelta
+                    self.ctx.log(f"[liverpool] búsqueda '{q}' respondió 404; se intenta en la siguiente vuelta")
+                    res.complete = False
+                    break
                 r.raise_for_status()
                 recs, tot = extract_records(r.text)
                 total = total or tot

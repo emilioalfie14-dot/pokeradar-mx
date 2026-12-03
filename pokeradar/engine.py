@@ -139,6 +139,8 @@ class Engine:
         ref, src = self.retail_reference(product)
         if not ref:
             return []
+        if obs.price < ref * 0.5:
+            return []      # precio absurdo (p. ej. $50 o $390 de una preventa): es un anticipo, no el precio real
         cfg = self.s.raw
         below_pct = float(cfg.get("reseller_alert_below_retail_pct", 10))
         drop_pct = float(cfg.get("reseller_alert_drop_pct", 15))

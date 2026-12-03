@@ -2,6 +2,7 @@
 Palacio de Hierro, Costco, y cualquier URL que agregues a mano)."""
 from __future__ import annotations
 
+import re
 import time
 import xml.etree.ElementTree as ET
 
@@ -10,6 +11,8 @@ from ..http import RobotsDisallowed, SourceBlocked
 from ..models import AVAILABLE, OUT_OF_STOCK, MonitorResult, Observation
 from .base import Monitor, extract_jsonld_products, meta_content, parse_price, schema_availability
 
+
+OTHER_TCG = re.compile(r"magic|digimon|one piece|lorcana|yu-?gi-?oh|dragon ball|flesh and blood|star wars|weiss")
 
 # ======================================================================= Shopify
 class ShopifyMonitor(Monitor):
@@ -36,7 +39,10 @@ class ShopifyMonitor(Monitor):
                 break
             for p in products:
                 title = p.get("title", "")
-                if not is_pokemon_tcg(f"{title} {p.get('vendor', '')} {p.get('product_type', '')}"):
+                ctx = f"{title} {p.get('vendor', '')} {p.get('product_type', '')} {' '.join(p.get('tags', []) if isinstance(p.get('tags'), list) else [str(p.get('tags', ''))])}"
+                if self.cfg.get("assume_pokemon") and not OTHER_TCG.search(ctx.lower()) and "pok" not in title.lower():
+                    title = f"Pokémon TCG {title}"   # colecciones solo de Pokémon cuyos títulos no lo dicen
+                if not is_pokemon_tcg(f"{title} {ctx}"):
                     continue
                 img = (p.get("images") or [{}])[0].get("src")
                 variants = p.get("variants") or []
