@@ -104,8 +104,10 @@ class Engine:
             for obs in result.observations:
                 seen.add(obs.external_id)
                 events += self._process_observation(sid, obs, bootstrap)
-            if result.complete:
-                events += self._process_missing(sid, store_code, seen, bootstrap)
+            # Lo que deja de aparecer se marca como retirado/agotado (antes solo en catálogos completos).
+            if result.observations or result.complete:
+                events += self._process_missing(sid, store_code, seen, bootstrap,
+                                                needed=self.missing_to_remove if result.complete else self.missing_to_remove + 1)
             for u in result.discovered_urls:
                 self.conn.execute("INSERT OR IGNORE INTO watch_urls(store_id,url,origin,created_at) VALUES(?,?,?,?)",
                                   (sid, u, "sitemap", now_iso()))
@@ -269,7 +271,9 @@ class Engine:
                 return ["TARGET_PRICE"]
         return []
 
-    def _process_missing(self, sid: int, store_code: str, seen: set[str], bootstrap: bool) -> list[str]:
+    def _process_missing(self, sid: int, store_code: str, seen: set[str], bootstrap: bool,
+                         needed: int | None = None) -> list[str]:
+        needed = needed or self.missing_to_remove
         events = []
         rows = self.conn.execute(
             "SELECT l.*, p.priority FROM listings l JOIN products p ON p.id=l.product_id "
@@ -278,7 +282,7 @@ class Engine:
             if r["external_id"] in seen:
                 continue
             missing = r["missing_runs"] + 1
-            if missing >= self.missing_to_remove:
+            if missing >= needed:
                 ts = now_iso()
                 self.conn.execute("UPDATE listings SET availability='removed', missing_runs=?, last_changed=? WHERE id=?",
                                   (missing, ts, r["id"]))
@@ -330,4 +334,5 @@ class Engine:
         direct = obs.seller_type in ("first_party", "official_store")
         return present.alert_html(kind, title=obs.title, store=store_name, price=obs.price, old_price=old_price,
                                   target=target, category=product["category"], priority=product["priority"],
-                                  seller=(store_name if obs.seller_type == "first_party" else obs.seller), direct=direct)
+                                  seller=(store_name if obs.seller_type == "first_party" else obs.seller), direct=direct,
+                                  availability=obs.availability)

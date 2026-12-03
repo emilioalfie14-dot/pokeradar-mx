@@ -112,9 +112,11 @@ def dispatch_pending(conn, settings, log=print) -> int:
         ok = True
         if not ch:
             log("\n" + strip_tags(a["message"]) + (f"\nENLACE: {a['url']}" if a["url"] else "") + "\n")
-        info = conn.execute("SELECT p.category, l.image_url FROM listings l JOIN products p ON p.id=l.product_id "
-                            "WHERE l.id=?", (a["listing_id"],)).fetchone() if a["listing_id"] else None
+        info = conn.execute("SELECT p.category, l.image_url, l.availability FROM listings l JOIN products p ON "
+                            "p.id=l.product_id WHERE l.id=?", (a["listing_id"],)).fetchone() if a["listing_id"] else None
         level = classify_alert(a, info["category"] if info else None)
+        if info and info["availability"] == "unknown" and level == "special":
+            level = "normal"          # sin existencias confirmadas no amerita alerta especial
         if "telegram" in ch:
             try:
                 send_telegram(settings, a["message"], a["url"], level=level, alert_type=a["alert_type"],

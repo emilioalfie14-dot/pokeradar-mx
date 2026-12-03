@@ -47,7 +47,7 @@ def strip_tags(s: str) -> str:
 
 
 def alert_html(kind: str, *, title: str, store: str, price, old_price=None, target=None, category: str,
-               priority: str, seller: str | None, direct: bool) -> str:
+               priority: str, seller: str | None, direct: bool, availability: str = "available") -> str:
     icon, label = KIND.get(kind, ("🔔", kind))
     p = f"<b>{money(price)} MXN</b>"
     if old_price:
@@ -57,6 +57,8 @@ def alert_html(kind: str, *, title: str, store: str, price, old_price=None, targ
     if target:
         lines.append(f"🎯 Tu objetivo: {money(target)}")
     lines.append(f"📦 {esc(CATEGORY_ES.get(category, category))} · {esc(PRIORITY_ES.get(priority, priority))}")
+    if availability == "unknown":
+        lines.append("❔ Apareció en la tienda oficial, pero no puedo confirmar existencias: revisa antes de ir.")
     if direct:
         lines.append(f"✅ <b>Venta directa de {esc(seller or store)}</b> (no revendedor)")
     else:
@@ -188,9 +190,12 @@ def _item_html(r, is_new: bool, store_code: str) -> str:
         chips.append('<span class="chip pre">Preventa</span>')
     elif r["availability"] == "available":
         chips.append('<span class="chip ok">Disponible</span>')
+    elif r["availability"] == "unknown":
+        chips.append('<span class="chip">Sin confirmar existencias</span>')
     else:
         chips.append(f'<span class="chip off">{esc(AVAIL_ES.get(r["availability"], r["availability"]))}</span>')
-    avail = "pre" if r["availability"] == "preorder" else ("av" if r["availability"] == "available" else "out")
+    avail = ("pre" if r["availability"] == "preorder" else "av" if r["availability"] == "available"
+             else "unk" if r["availability"] == "unknown" else "out")
     return (f'<a class="item" href="{esc(r["url"])}" target="_blank" rel="noopener" data-store="{esc(store_code)}" '
             f'data-avail="{avail}" data-cat="{CAT_GROUP.get(r["category"], "otro")}" data-new="{1 if is_new else 0}" '
             f'data-q="{esc((r["title"] or "").lower())}">{img}<div class="info">'
@@ -226,10 +231,10 @@ FILTER_JS = r"""
     var shown=0;
     $('.item').forEach(function(it){
       var d=it.dataset, ok=true;
-      if(st.v==='av') ok=d.avail!=='out';
+      if(st.v==='av') ok=d.avail==='av'||d.avail==='pre';
       else if(st.v==='new') ok=d.new==='1';
       else if(st.v==='pre') ok=d.avail==='pre';
-      else if(st.v==='out') ok=d.avail==='out';
+      else if(st.v==='out') ok=d.avail==='out'||d.avail==='unk';
       if(ok&&st.c!=='all') ok=d.cat===st.c;
       if(ok&&st.s!=='all') ok=d.store===st.s;
       if(ok&&st.q) ok=d.q.indexOf(st.q)>=0;
@@ -321,13 +326,29 @@ def render_site(conn, settings) -> str:
         "SELECT DISTINCT listing_id FROM alerts WHERE listing_id IS NOT NULL AND alert_type IN "
         "('RESTOCK','NEW_LISTING','PREORDER','PREORDER_TO_AVAILABLE','PRICE_DROP','TARGET_PRICE') "
         "AND datetime(timestamp)>=datetime('now','-1 day')")}
+    # Si una tienda no se ha podido revisar en un rato, sus "disponibles" ya no se dan por buenos.
+    from datetime import timedelta, timezone
+    now_utc = datetime.now(timezone.utc)
+    interval = {s["id"]: int(settings.stores.get(s["code"], {}).get("interval_seconds", 600)) for s in stores}
+    fixed = []
+    for r in rows:
+        d = dict(r)
+        try:
+            age = (now_utc - datetime.fromisoformat(d["last_checked"])).total_seconds()
+        except (TypeError, ValueError):
+            age = 0
+        if d["availability"] in ("available", "preorder") and age > max(3 * interval.get(d["store_id"], 600), 3600):
+            d["availability"] = "unknown"
+        fixed.append(d)
+    rows = fixed
+    new_ids = {i for i in new_ids if any(r["id"] == i and r["availability"] in ("available", "preorder") for r in rows)}
     by_store: dict[int, list] = {}
     for r in rows:
         by_store.setdefault(r["store_id"], []).append(r)
     buyable = [r for r in rows if r["availability"] in ("available", "preorder")]
     n_new = sum(1 for r in rows if r["id"] in new_ids)
     n_pre = sum(1 for r in rows if r["availability"] == "preorder")
-    n_out = sum(1 for r in rows if r["availability"] not in ("available", "preorder"))
+    n_out = sum(1 for r in rows if r["availability"] not in ("available", "preorder"))  # agotados o sin confirmar
     shops = [s for s in stores if s["source_type"] != "official_news" and not settings.stores.get(s["code"], {}).get("reseller")]
     watching = sum(1 for s in shops if s["monitoring_status"] != "disabled")
     code_of = {s["id"]: s["code"] for s in stores}

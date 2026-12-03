@@ -143,7 +143,7 @@ stores:
     source_type: marketplace
     method: mercadolibre_store   # página pública de la tienda oficial (official_store_id 1214); sin revendedores
     enabled: true
-    interval_seconds: 86400      # 1 vez al día (puedes bajarlo, p. ej. 3600 = cada hora)
+    interval_seconds: 3600       # cada hora
     store_urls:
       - https://www.mercadolibre.com.mx/tienda/pokemon
 

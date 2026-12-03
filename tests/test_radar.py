@@ -348,6 +348,7 @@ def test_mercadolibre_official_store_page(radar):
     assert len(obs) == 1
     o = obs[0]
     assert o.external_id == "MLM3018016477" and o.price == 1599 and o.seller_type == "official_store"
+    assert o.availability == "unknown"          # no se puede confirmar existencia en Mercado Libre
     radar.engine.process("mercadolibre", MonitorResult(observations=obs))
     assert radar.conn.execute("SELECT seller_grade FROM listings").fetchone()[0] == "A"
 
@@ -434,3 +435,21 @@ def test_reseller_alerts_only_good_discounts(radar):
     assert len(msgs) == 2 and "bajó 19%" in msgs[1]
     html = present.render_site(radar.conn, radar.s)
     assert "colecciona.mx/products" not in html[html.index("<main>"):html.index("Revendedores (solo referencia)")]
+
+
+def test_disappeared_items_stop_showing_as_available(radar):
+    """Si un producto deja de aparecer en la búsqueda de una tienda, deja de mostrarse como disponible."""
+    from pokeradar import present
+    o = lambda ext, t: Observation("soriana", ext, f"https://www.soriana.com/{ext}.html", t, AVAILABLE, 999.0, seller_type="first_party")
+    radar.engine.process("soriana", MonitorResult(observations=[o("1", "Pokémon TCG Pitch Black Elite Trainer Box"),
+                                                                o("2", "Pokémon TCG Delta Reign Elite Trainer Box")]))
+    for _ in range(3):   # búsqueda parcial: 3 vueltas sin verlo
+        radar.engine.process("soriana", MonitorResult(observations=[o("1", "Pokémon TCG Pitch Black Elite Trainer Box")]))
+    av = dict(radar.conn.execute("SELECT external_id, availability FROM listings").fetchall())
+    assert av == {"1": "available", "2": "removed"}
+
+
+def test_liverpool_pdp_stock():
+    from pokeradar.monitors.retailers import LiverpoolMonitor
+    assert LiverpoolMonitor.pdp_availability('x "inventoryStatus":true y') == AVAILABLE
+    assert LiverpoolMonitor.pdp_availability('x \\"inventoryStatus\\":false y') == OUT_OF_STOCK

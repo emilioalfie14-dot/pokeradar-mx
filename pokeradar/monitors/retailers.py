@@ -12,7 +12,7 @@ import json
 import re
 
 from ..classify import is_pokemon_tcg, norm
-from ..models import AVAILABLE, OUT_OF_STOCK, PREORDER, MonitorResult, Observation
+from ..models import AVAILABLE, OUT_OF_STOCK, PREORDER, UNKNOWN, MonitorResult, Observation
 from .base import Monitor, parse_price
 
 
@@ -162,7 +162,25 @@ class LiverpoolMonitor(Monitor):
                 if obs and obs.external_id not in seen:
                     seen.add(obs.external_id)
                     res.observations.append(obs)
+        # Confirmar existencias reales SOLO de lo que vende Liverpool (pocas páginas por vuelta).
+        for obs in [o for o in res.observations if o.seller_type == "first_party"][: int(self.cfg.get("max_pdp_checks", 25))]:
+            try:
+                r = self.client.get(obs.url)
+                if r.status_code == 200:
+                    obs.availability = self.pdp_availability(r.text)
+                elif r.status_code == 404:
+                    obs.availability = OUT_OF_STOCK
+            except Exception as exc:
+                self.ctx.log(f"[liverpool] no pude confirmar {obs.external_id}: {exc}")
         return res
+
+    @staticmethod
+    def pdp_availability(html: str) -> str:
+        t = html.replace('\\"', '"')
+        m = re.search(r'"inventoryStatus":\s*(true|false)', t)
+        if m:
+            return AVAILABLE if m.group(1) == "true" else OUT_OF_STOCK
+        return AVAILABLE if "Agregar a mi bolsa" in t else UNKNOWN
 
     def parse_record(self, rec: dict, base: str) -> Observation | None:
         title = rec.get("title", "")

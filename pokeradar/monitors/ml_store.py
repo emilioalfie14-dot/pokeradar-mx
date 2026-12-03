@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 from bs4 import BeautifulSoup
 
 from ..classify import is_pokemon_tcg
-from ..models import AVAILABLE, MonitorResult, Observation
+from ..models import UNKNOWN, MonitorResult, Observation
 from .base import Monitor, parse_price
 
 
@@ -41,7 +41,9 @@ def parse_store_page(html: str, store_code: str, store_name: str = "Tienda ofici
             price = parse_price(m.group(1)) if m else None
         img = card.select_one("img.poly-component__picture") if card else None
         out.append(Observation(
-            store_code=store_code, external_id=ext, url=href.split("#")[0], title=title, availability=AVAILABLE,
+            # La portada muestra productos aunque estén agotados y Mercado Libre bloquea a robots en cada publicación,
+            # así que NO se puede confirmar existencia: queda "sin confirmar" (no cuenta como disponible).
+            store_code=store_code, external_id=ext, url=href.split("#")[0], title=title, availability=UNKNOWN,
             price=price, seller=store_name, seller_type="official_store",
             seller_reputation={"brand_official": True}, image_url=img.get("src") if img else None))
     return out

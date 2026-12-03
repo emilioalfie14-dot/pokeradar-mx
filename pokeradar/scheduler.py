@@ -84,6 +84,9 @@ class Radar:
                 self.conn.execute("DELETE FROM official_announcements WHERE id=?", (r["id"],))
                 self.conn.execute("DELETE FROM alerts WHERE alert_type='OFFICIAL_ANNOUNCEMENT' AND message LIKE ?",
                                   (f"%{r['title'][:40]}%",))
+        # Mercado Libre no permite confirmar existencias: nada de ahí se da por "disponible".
+        self.conn.execute("UPDATE listings SET availability='unknown' WHERE availability IN ('available','preorder') "
+                          "AND store_id IN (SELECT id FROM stores WHERE method='mercadolibre_store')")
         for r in self.conn.execute("SELECT id, name FROM products").fetchall():
             cat, _ = classify.category_of(r["name"])
             self.conn.execute("UPDATE products SET category=?, priority=? WHERE id=?",
