@@ -19,9 +19,15 @@ class ShopifyMonitor(Monitor):
 
     def run(self) -> MonitorResult:
         base = self.cfg["base_url"].rstrip("/")
-        handle = self.cfg.get("collection_handle")
-        path = f"/collections/{handle}/products.json" if handle else "/products.json"
+        handles = self.cfg.get("collection_handles") or ([self.cfg["collection_handle"]] if self.cfg.get("collection_handle") else [None])
         res = MonitorResult(complete=True)
+        seen: set[str] = set()
+        for handle in handles:
+            path = f"/collections/{handle}/products.json" if handle else "/products.json"
+            self._scan(base, path, res, seen)
+        return res
+
+    def _scan(self, base: str, path: str, res: MonitorResult, seen: set) -> None:
         for page in range(1, int(self.cfg.get("max_pages", 40)) + 1):
             r = self.client.get(f"{base}{path}", params={"limit": 250, "page": page})
             r.raise_for_status()
@@ -35,6 +41,9 @@ class ShopifyMonitor(Monitor):
                 img = (p.get("images") or [{}])[0].get("src")
                 variants = p.get("variants") or []
                 for v in variants:
+                    if f"{p['id']}:{v['id']}" in seen:
+                        continue
+                    seen.add(f"{p['id']}:{v['id']}")
                     vt = v.get("title") or ""
                     full = title if vt in ("", "Default Title") else f"{title} — {vt}"
                     res.observations.append(Observation(
@@ -46,7 +55,6 @@ class ShopifyMonitor(Monitor):
                         image_url=img, gtin=v.get("barcode") or None, sku=v.get("sku") or None))
             if len(products) < 250:
                 break
-        return res
 
 
 # ======================================================================= Sitemap + JSON-LD

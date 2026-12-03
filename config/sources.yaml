@@ -207,6 +207,8 @@ stores:
     enabled: true
     interval_seconds: 1200
     base_url: https://kantocards.com
+    # Su catálogo completo tiene miles de cartas sueltas (daba error 429): solo producto sellado
+    collection_handles: [booster-boxes, booster-bundle, etbs, 25-aniversario]
 
   amazon:
     name: Amazon México — vendido por Amazon
