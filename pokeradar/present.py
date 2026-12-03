@@ -224,8 +224,9 @@ FILTER_CSS = """
 FILTER_JS = r"""
 <script>
 (function(){
+  // Siempre abre en "Disponibles" (no se recuerda el filtro anterior, para que nunca se vea vacía al entrar).
   var st={v:'av',c:'all',s:'all',q:''};
-  try{var sv=JSON.parse(localStorage.getItem('prf')||'null');if(sv)st=Object.assign(st,sv,{q:''});}catch(e){}
+  try{localStorage.removeItem('prf');}catch(e){}
   var $=function(q){return Array.prototype.slice.call(document.querySelectorAll(q));};
   function apply(){
     var shown=0;
@@ -253,7 +254,6 @@ FILTER_JS = r"""
     $('[data-v]').forEach(function(b){b.classList.toggle('on',b.dataset.v===st.v);});
     $('[data-c]').forEach(function(b){b.classList.toggle('on',b.dataset.c===st.c);});
     $('[data-s]').forEach(function(b){b.classList.toggle('on',b.dataset.s===st.s);});
-    try{localStorage.setItem('prf',JSON.stringify({v:st.v,c:st.c,s:st.s}));}catch(e){}
   }
   document.addEventListener('click',function(e){
     var b=e.target.closest('[data-v],[data-c],[data-s]'); if(!b) return;
@@ -262,7 +262,9 @@ FILTER_JS = r"""
   });
   var inp=document.getElementById('q');
   inp.addEventListener('input',function(){st.q=inp.value.trim().toLowerCase();apply();});
-  document.getElementById('reset').addEventListener('click',function(){st={v:'av',c:'all',s:'all',q:''};inp.value='';apply();});
+  function reset(){st={v:'av',c:'all',s:'all',q:''};inp.value='';apply();}
+  document.getElementById('reset').addEventListener('click',reset);
+  document.getElementById('clear2').addEventListener('click',reset);
   apply();
 })();
 </script>"""
@@ -392,7 +394,8 @@ def render_site(conn, settings) -> str:
  <div class="search"><input id="q" type="search" placeholder="Buscar (ej. Pitch Black, Charizard, 151)…" autocomplete="off">
   <button id="reset">Limpiar</button></div>
 </nav><main>
-<div class="noresults">No hay productos con ese filtro ahorita. Te aviso por Telegram en cuanto aparezcan.</div>
+<div class="noresults">No hay productos con ese filtro ahorita. Te aviso por Telegram en cuanto aparezcan.<br><br>
+<button class="f on" id="clear2">Ver todo lo disponible</button></div>
 <h2>¿Dónde hay? — por tienda</h2>"""]
     for s in shops:
         items = by_store.get(s["id"], [])
