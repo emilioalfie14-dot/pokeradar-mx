@@ -12,7 +12,7 @@ import json
 import re
 
 from ..classify import is_pokemon_tcg, norm
-from ..models import AVAILABLE, OUT_OF_STOCK, PREORDER, MonitorResult, Observation
+from ..models import AVAILABLE, OUT_OF_STOCK, PREORDER, UNKNOWN, MonitorResult, Observation
 from .base import Monitor, parse_price
 
 
@@ -143,18 +143,48 @@ class LiverpoolMonitor(Monitor):
         res = MonitorResult(complete=True)
         seen = set()
         for q in self.cfg.get("queries", ["pokemon tcg"]):
-            r = self.client.get(f"{base}/tienda", params={"s": q})
-            r.raise_for_status()
-            records, total = extract_records(r.text)
+            records, total, page = [], None, 1
+            while page <= int(self.cfg.get("max_pages", 4)):
+                path = "/tienda" if page == 1 else f"/tienda/page-{page}"
+                r = self.client.get(f"{base}{path}", params={"s": q})
+                if r.status_code == 404:      # Liverpool a veces responde 404 a una búsqueda: se salta esa vuelta
+                    self.ctx.log(f"[liverpool] búsqueda '{q}' respondió 404; se intenta en la siguiente vuelta")
+                    res.complete = False
+                    break
+                r.raise_for_status()
+                recs, tot = extract_records(r.text)
+                total = total or tot
+                records += recs
+                if not recs or total is None or len(records) >= total:
+                    break
+                page += 1
             self.ctx.log(f"[liverpool] '{q}': {len(records)} resultados de {total}")
             if total is None or total > len(records):
-                res.complete = False      # hubo más resultados que los de la primera página
+                res.complete = False
             for rec in records:
                 obs = self.parse_record(rec, base)
                 if obs and obs.external_id not in seen:
                     seen.add(obs.external_id)
                     res.observations.append(obs)
+        # Confirmar existencias reales SOLO de lo que vende Liverpool (pocas páginas por vuelta).
+        for obs in [o for o in res.observations if o.seller_type == "first_party"][: int(self.cfg.get("max_pdp_checks", 25))]:
+            try:
+                r = self.client.get(obs.url)
+                if r.status_code == 200:
+                    obs.availability = self.pdp_availability(r.text)
+                elif r.status_code == 404:
+                    obs.availability = OUT_OF_STOCK
+            except Exception as exc:
+                self.ctx.log(f"[liverpool] no pude confirmar {obs.external_id}: {exc}")
         return res
+
+    @staticmethod
+    def pdp_availability(html: str) -> str:
+        t = html.replace('\\"', '"')
+        m = re.search(r'"inventoryStatus":\s*(true|false)', t)
+        if m:
+            return AVAILABLE if m.group(1) == "true" else OUT_OF_STOCK
+        return AVAILABLE if "Agregar a mi bolsa" in t else UNKNOWN
 
     def parse_record(self, rec: dict, base: str) -> Observation | None:
         title = rec.get("title", "")
@@ -175,3 +205,48 @@ class LiverpoolMonitor(Monitor):
                            title=name, availability=AVAILABLE, price=parse_price(price),
                            seller="Liverpool" if first_party else ", ".join(rec.get("seller") or []),
                            seller_type="first_party" if first_party else "marketplace_seller", image_url=img)
+
+
+# ======================================================================= Soriana (Salesforce Commerce Cloud)
+class SorianaMonitor(Monitor):
+    """Buscador público de soriana.com (/buscar?q=), permitido por su robots.txt. Cada producto trae precio y
+    botón de compra; si el botón está deshabilitado o dice 'Agotado', no hay existencias.
+    robots.txt prohíbe paginar (/*start), por eso se usan varias búsquedas específicas."""
+    method = "soriana_search"
+
+    def run(self) -> MonitorResult:
+        from bs4 import BeautifulSoup
+        base = "https://www.soriana.com"
+        res = MonitorResult(complete=False)
+        seen: set[str] = set()
+        for q in self.cfg.get("queries", ["pokemon tcg"]):
+            r = self.client.get(f"{base}/buscar", params={"q": q})
+            r.raise_for_status()
+            for tile in BeautifulSoup(r.text, "html.parser").select(".product-tile"):
+                obs = self.parse_tile(tile, base)
+                if obs and obs.external_id not in seen:
+                    seen.add(obs.external_id)
+                    res.observations.append(obs)
+        return res
+
+    def parse_tile(self, tile, base: str) -> Observation | None:
+        a = tile.select_one("a[href$='.html']")
+        img = tile.select_one("img[alt]")
+        title = (img.get("alt") if img else "") or (a.get_text(" ").strip() if a else "")
+        if not a or not is_pokemon_tcg(title):
+            return None
+        m = re.search(r"/(\d+)\.html", a["href"])
+        pid = tile.get("data-pid") or (m.group(1) if m else a["href"])
+        price_el = tile.select_one(".price-pdp[value]")
+        price = parse_price(price_el.get("value")) if price_el else None
+        btn = tile.select_one("button[class*=add-to-cart]")
+        text = tile.get_text(" ").lower()
+        sold_out = "agotado" in text or (btn is not None and btn.get("disabled") is not None)
+        seller = re.search(r"vendido por\s+([^\n]+)", text)
+        third = bool(seller) and "soriana" not in seller.group(1)
+        image = img.get("data-src") or img.get("src") if img else None
+        return Observation(store_code=self.code, external_id=str(pid), url=base + a["href"] if a["href"].startswith("/") else a["href"],
+                           title=title, availability=OUT_OF_STOCK if sold_out else AVAILABLE, price=price,
+                           seller=seller.group(1).strip() if third else "Soriana",
+                           seller_type="marketplace_seller" if third else "first_party",
+                           image_url=image if image and not image.startswith("data:") else None)

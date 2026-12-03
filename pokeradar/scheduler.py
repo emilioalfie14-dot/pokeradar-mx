@@ -78,6 +78,15 @@ class Radar:
     def _reclassify(self) -> None:
         """Aplica las reglas de categoría/prioridad vigentes a productos ya guardados."""
         from . import classify
+        from .monitors.pokemon_news import is_tcg
+        for r in self.conn.execute("SELECT id, title FROM official_announcements").fetchall():
+            if not is_tcg(r["title"]):
+                self.conn.execute("DELETE FROM official_announcements WHERE id=?", (r["id"],))
+                self.conn.execute("DELETE FROM alerts WHERE alert_type='OFFICIAL_ANNOUNCEMENT' AND message LIKE ?",
+                                  (f"%{r['title'][:40]}%",))
+        # Mercado Libre no permite confirmar existencias: nada de ahí se da por "disponible".
+        self.conn.execute("UPDATE listings SET availability='unknown' WHERE availability IN ('available','preorder') "
+                          "AND store_id IN (SELECT id FROM stores WHERE method='mercadolibre_store')")
         for r in self.conn.execute("SELECT id, name FROM products").fetchall():
             cat, _ = classify.category_of(r["name"])
             self.conn.execute("UPDATE products SET category=?, priority=? WHERE id=?",
@@ -103,7 +112,7 @@ class Radar:
         mon = REGISTRY[cfg["method"]](code, cfg, self.client, self.ctx)
         result = mon.run()
         # Solo venta directa de la tienda (o tienda oficial de la marca): fuera revendedores.
-        if cfg.get("only_first_party", self.s.raw.get("only_first_party", True)):
+        if not cfg.get("reseller") and cfg.get("only_first_party", self.s.raw.get("only_first_party", True)):
             keep = {"first_party", "official_store"}
             before = len(result.observations)
             result.observations = [o for o in result.observations if o.seller_type in keep]
@@ -174,6 +183,7 @@ class Radar:
                     self.run_store(code, error=exc)
         alerts.dispatch_pending(self.conn, self.s, self.log)
         self._hello()
+        self._special_demo()
         self._reports()
 
     def _hello(self) -> None:
@@ -188,6 +198,26 @@ class Radar:
             self.ctx.kv_set("summary_v2_sent", True)
         else:
             self.conn.execute("DELETE FROM alerts WHERE dedupe_key='SUMMARY:hello'")
+
+    def _special_demo(self) -> None:
+        """Una sola vez: muestra cómo se ve una alerta especial, con un producto real disponible."""
+        if self.ctx.kv_get("special_demo_sent") or not self.s.telegram_token:
+            return
+        r = self.conn.execute("""SELECT l.*, p.category, p.priority, s.name store FROM listings l
+            JOIN products p ON p.id=l.product_id JOIN stores s ON s.id=l.store_id
+            WHERE l.availability='available' AND l.seller_type='first_party' AND p.category='elite_trainer_box'
+            ORDER BY CASE s.code WHEN 'liverpool' THEN 0 WHEN 'walmart' THEN 1 ELSE 2 END, l.price LIMIT 1""").fetchone()
+        if not r:
+            return
+        from .present import alert_html
+        body = alert_html("RESTOCK", title=r["title"], store=r["store"].split(" —")[0], price=r["price"],
+                          category=r["category"], priority=r["priority"], seller=None, direct=True)
+        body = "🧪 <b>PRUEBA: así se verá una alerta especial</b> (este producto ya estaba disponible)\n\n" + body
+        try:
+            alerts.send_telegram(self.s, body, r["url"], level="special", alert_type="RESTOCK", image_url=r["image_url"])
+            self.ctx.kv_set("special_demo_sent", True)
+        except Exception as exc:
+            self.log(f"[alerts] demo especial falló: {exc}")
 
     def _send_summary(self, key: str) -> None:
         from .present import summary_html

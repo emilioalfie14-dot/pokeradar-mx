@@ -73,8 +73,9 @@ class Engine:
     def _alert(self, alert_type: str, *, product=None, store_code=None, listing_id=None, priority=None,
                message: str, url: str | None, dedupe: str) -> bool:
         # Solo cajas grandes / especiales: productos chicos (P3) no generan alerta.
+        min_prio = self.s.stores.get(store_code or "", {}).get("alert_min_priority", self.min_prio)
         if priority and alert_type not in ("OFFICIAL_ANNOUNCEMENT", "TEST") and \
-                PRIO_RANK.get(priority, 3) > PRIO_RANK.get(self.min_prio, 2):
+                PRIO_RANK.get(priority, 3) > PRIO_RANK.get(min_prio, 2):
             return False
         since = (datetime.now(timezone.utc) - timedelta(minutes=self.dedupe_min)).replace(microsecond=0).isoformat()
         dup = self.conn.execute("SELECT 1 FROM alerts WHERE dedupe_key=? AND timestamp>=?", (dedupe, since)).fetchone()
@@ -103,8 +104,10 @@ class Engine:
             for obs in result.observations:
                 seen.add(obs.external_id)
                 events += self._process_observation(sid, obs, bootstrap)
-            if result.complete:
-                events += self._process_missing(sid, store_code, seen, bootstrap)
+            # Lo que deja de aparecer se marca como retirado/agotado (antes solo en catálogos completos).
+            if result.observations or result.complete:
+                events += self._process_missing(sid, store_code, seen, bootstrap,
+                                                needed=self.missing_to_remove if result.complete else self.missing_to_remove + 1)
             for u in result.discovered_urls:
                 self.conn.execute("INSERT OR IGNORE INTO watch_urls(store_id,url,origin,created_at) VALUES(?,?,?,?)",
                                   (sid, u, "sitemap", now_iso()))
@@ -117,7 +120,64 @@ class Engine:
             raise
         return events
 
+    # ------------------------------------------------------------------ revendedores
+    def retail_reference(self, product) -> tuple[float | None, str]:
+        """Precio de referencia 'retail': el más bajo visto en venta directa (Liverpool, Juguetron, Walmart…)
+        para el mismo producto; si no hay, el precio típico de la categoría configurado."""
+        r = self.conn.execute(
+            "SELECT MIN(l.price) p FROM listings l WHERE l.product_id=? AND l.price IS NOT NULL "
+            "AND l.seller_type IN ('first_party','official_store')", (product["id"],)).fetchone()
+        if r and r["p"]:
+            return float(r["p"]), "precio en tienda oficial"
+        ref = (self.s.raw.get("retail_reference_mxn") or {}).get(product["category"])
+        return (float(ref), "precio retail típico") if ref else (None, "")
+
+    def _check_deal(self, sid: int, lid: int, product, obs: Observation) -> list[str]:
+        if obs.price is None or obs.availability not in ("available", "preorder") or not classify.is_pokemon_tcg(obs.title) \
+                or classify.is_asian_edition(obs.title):
+            return []      # también descarta apartados/anticipos aunque llegaran hasta aquí
+        ref, src = self.retail_reference(product)
+        if not ref:
+            return []
+        cfg = self.s.raw
+        below_pct = float(cfg.get("reseller_alert_below_retail_pct", 10))
+        drop_pct = float(cfg.get("reseller_alert_drop_pct", 15))
+        margin = float(cfg.get("reseller_deal_margin_pct", 10))
+        under = (ref - obs.price) / ref * 100                     # % abajo del retail
+        prev = self.conn.execute(
+            "SELECT MAX(price) FROM price_history WHERE listing_id=? AND price IS NOT NULL "
+            "AND datetime(timestamp)>=datetime('now','-60 days')", (lid,)).fetchone()[0]
+        own_drop = (prev - obs.price) / prev * 100 if prev and prev > obs.price else 0.0
+        # Buen descuento = claramente abajo del retail, o el revendedor bajó fuerte su propio precio
+        # y quedó cerca del retail. Su precio "normal" cerca del retail NO avisa (solo se muestra de referencia).
+        if not (under >= below_pct or (own_drop >= drop_pct and obs.price <= ref * (1 + margin / 100))):
+            return []
+        store_name = self.s.stores.get(obs.store_code, {}).get("name", obs.store_code)
+        msg = present.deal_html(title=obs.title, store=store_name, price=obs.price, ref=ref, ref_src=src,
+                                category=product["category"], preorder=obs.availability == "preorder",
+                                prev_price=prev if own_drop >= drop_pct else None)
+        if self._alert("DEAL", product=product, store_code=obs.store_code, listing_id=lid, priority=product["priority"],
+                       message=msg, url=obs.url, dedupe=f"DEAL:{lid}:{obs.price}"):
+            return ["DEAL"]
+        return []
+
+    def _is_reseller(self, store_code: str) -> bool:
+        return bool(self.s.stores.get(store_code, {}).get("reseller"))
+
     def _process_observation(self, sid: int, obs: Observation, bootstrap: bool) -> list[str]:
+        if self._is_reseller(obs.store_code):
+            return self._process_reseller(sid, obs)
+        return self._process_direct(sid, obs, bootstrap)
+
+    def _process_reseller(self, sid: int, obs: Observation) -> list[str]:
+        """Revendedores: se guarda precio e historial, pero SOLO se avisa cuando el precio está cerca del retail."""
+        self._process_direct(sid, obs, bootstrap=True)       # registra precio/historial sin alertas normales
+        row = self.conn.execute("SELECT id, product_id FROM listings WHERE store_id=? AND external_id=?",
+                                (sid, obs.external_id)).fetchone()
+        product = self.conn.execute("SELECT * FROM products WHERE id=?", (row["product_id"],)).fetchone()
+        return self._check_deal(sid, row["id"], product, obs)
+
+    def _process_direct(self, sid: int, obs: Observation, bootstrap: bool) -> list[str]:
         ts = now_iso()
         product = self._product_for(obs)
         cur = self.conn.execute("SELECT * FROM listings WHERE store_id=? AND external_id=?",
@@ -211,7 +271,9 @@ class Engine:
                 return ["TARGET_PRICE"]
         return []
 
-    def _process_missing(self, sid: int, store_code: str, seen: set[str], bootstrap: bool) -> list[str]:
+    def _process_missing(self, sid: int, store_code: str, seen: set[str], bootstrap: bool,
+                         needed: int | None = None) -> list[str]:
+        needed = needed or self.missing_to_remove
         events = []
         rows = self.conn.execute(
             "SELECT l.*, p.priority FROM listings l JOIN products p ON p.id=l.product_id "
@@ -220,7 +282,7 @@ class Engine:
             if r["external_id"] in seen:
                 continue
             missing = r["missing_runs"] + 1
-            if missing >= self.missing_to_remove:
+            if missing >= needed:
                 ts = now_iso()
                 self.conn.execute("UPDATE listings SET availability='removed', missing_runs=?, last_changed=? WHERE id=?",
                                   (missing, ts, r["id"]))
@@ -272,4 +334,5 @@ class Engine:
         direct = obs.seller_type in ("first_party", "official_store")
         return present.alert_html(kind, title=obs.title, store=store_name, price=obs.price, old_price=old_price,
                                   target=target, category=product["category"], priority=product["priority"],
-                                  seller=(store_name if obs.seller_type == "first_party" else obs.seller), direct=direct)
+                                  seller=(store_name if obs.seller_type == "first_party" else obs.seller), direct=direct,
+                                  availability=obs.availability)

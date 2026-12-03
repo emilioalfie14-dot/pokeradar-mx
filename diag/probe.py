@@ -1,7 +1,17 @@
-import httpx
-c = httpx.Client(headers={"User-Agent": "PokeRadarMX/0.1 (monitor personal de inventario)"}, timeout=30, follow_redirects=True)
-cols = c.get("https://kantocards.com/collections.json", params={"limit": 250}).json().get("collections", [])
-for x in cols:
-    if any(k in (x["handle"] + x["title"]).lower() for k in ["pok", "sellad", "sealed", "etb", "booster", "caja", "producto"]):
-        print(x["handle"], "|", x["title"], "|", x.get("products_count"))
-print("total collections", len(cols))
+import httpx, sys
+sys.path.insert(0, ".")
+from pokeradar.settings import load_settings
+from pokeradar.http import SafeClient
+from pokeradar.monitors.stores import ShopifyMonitor
+s = load_settings()
+cl = SafeClient(s.user_agent, s.allowed_domains)
+class Ctx:
+    def log(self, *a): print(*a)
+m = ShopifyMonitor("kantocards", s.stores["kantocards"], cl, Ctx())
+res = m.run()
+for o in res.observations: print("OBS", o.availability, o.price, "|", o.title[:90])
+print("TOTAL", len(res.observations))
+c = httpx.Client(headers={"User-Agent": "x"}, timeout=30)
+for h in ["etbs", "booster-bundle"]:
+    j = c.get(f"https://kantocards.com/collections/{h}/products.json").json()["products"]
+    print("RAW", h, [p["title"][:60] for p in j[:6]])

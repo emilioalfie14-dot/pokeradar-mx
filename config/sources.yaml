@@ -15,6 +15,12 @@ allowed_domains:
   - juguetibici.com
   - elpalaciodehierro.com
   - costco.com.mx
+  - soriana.com
+  - sams.com.mx
+  - themexcollector.com
+  - wunderbox.com.mx
+  - colecciona.mx
+  - kantocards.com
   - pokemon.com
   - press.pokemon.com
 
@@ -42,6 +48,17 @@ seed_expansions:
   - Black Bolt
   - White Flare
 
+# Revendedores: sus precios son REFERENCIA (se ven en la página si están hasta este % arriba del retail)…
+reseller_deal_margin_pct: 10
+# …y por Telegram SOLO se avisa de un buen descuento:
+reseller_alert_below_retail_pct: 10   # el precio está al menos 10% ABAJO del retail
+reseller_alert_drop_pct: 15           # o el revendedor bajó 15%+ su propio precio y quedó cerca del retail
+# Retail típico en MXN por categoría (se usa cuando no hay precio de venta directa del mismo producto).
+retail_reference_mxn:
+  elite_trainer_box: 1000
+  booster_bundle: 560
+  booster_box: 3000
+
 engine:
   # Bajas de precio menores a esto no generan alerta (salvo precio objetivo).
   price_drop_alert_pct: 5
@@ -53,6 +70,9 @@ engine:
   confirm_available: 1
   # Corridas completas sin ver un listado antes de marcarlo como retirado del catálogo.
   missing_runs_to_remove: 2
+  # Solo avisar de cajas grandes y especiales: P0 (aniversario/limitados/UPC), P1 (Booster Box/Bundle),
+  # P2 (ETB, colecciones premium). Sobres sueltos y blisters (P3) no generan alerta.
+  alert_min_priority: P2
 
 stores:
   pokemon_news:
@@ -84,49 +104,112 @@ stores:
     enabled: true
     interval_seconds: 300
     base_url: https://www.juguetron.mx
+    queries: [pokemon]           # su API solo acepta una palabra
 
   liverpool:
     name: Liverpool
     official_domain: liverpool.com.mx
     source_type: retailer
-    method: sitemap_jsonld
+    method: liverpool_search
     enabled: true
-    interval_seconds: 900
-    sitemaps:
-      - https://www.liverpool.com.mx/sitemap/sitemap.xml
-    url_must_contain: [pokemon]
+    featured: 1                  # ⭐ siempre hasta arriba en la página
+    alert_min_priority: P3       # avisar de CUALQUIER producto TCG vendido por Liverpool
+    interval_seconds: 300
+    max_pages: 5
+    queries: ["pokemon tcg", "pokemon elite trainer", "cartas pokemon"]   # búsquedas acotadas: así ve TODOS los resultados
 
   palacio:
     name: El Palacio de Hierro
     official_domain: elpalaciodehierro.com
     source_type: retailer
-    method: sitemap_jsonld
-    enabled: true
-    interval_seconds: 1800
-    sitemaps:
-      - https://www.elpalaciodehierro.com/sitemap.xml
-    url_must_contain: [pokemon]
+    method: manual               # Cloudflare bloquea toda consulta automática (verificado); no se evade
+    enabled: false
+    quick_links:
+      - https://www.elpalaciodehierro.com/buscar?q=pokemon%20tcg
 
   costco:
     name: Costco México
     official_domain: costco.com.mx
     source_type: retailer
-    method: sitemap_jsonld
+    method: costco_occ
     enabled: true
-    interval_seconds: 1800
-    sitemaps:
-      - https://www.costco.com.mx/sitemap.xml
-    url_must_contain: [pokemon]
+    interval_seconds: 600
+    base_site: mexico
+    queries: [pokemon]
 
   mercadolibre:
-    name: Mercado Libre México — Tienda oficial Pokémon
+    name: Mercado Libre — Tienda oficial Pokémon
     official_domain: mercadolibre.com.mx
     source_type: marketplace
-    method: mercadolibre_api
-    enabled: false               # actívalo después de `ml-auth` y `ml-store`
-    interval_seconds: 600
-    only_official_store: true    # SOLO la tienda oficial que fijes; nada de revendedores
-    official_store_ids: []       # se llena con `python -m pokeradar ml-store <URL>`
+    method: mercadolibre_store   # página pública de la tienda oficial (official_store_id 1214); sin revendedores
+    enabled: true
+    interval_seconds: 3600       # cada hora
+    store_urls:
+      - https://www.mercadolibre.com.mx/tienda/pokemon
+
+  soriana:
+    name: Soriana
+    official_domain: soriana.com
+    source_type: retailer
+    method: soriana_search
+    enabled: true
+    interval_seconds: 900
+    queries: ["pokemon tcg", "cartas pokemon", "pokemon elite trainer", "pokemon booster"]
+
+  sams:
+    name: Sam's Club
+    official_domain: sams.com.mx
+    source_type: retailer
+    method: manual               # robots.txt prohíbe su buscador y sus páginas piden "verifica tu identidad"
+    enabled: false
+    quick_links:
+      - https://www.sams.com.mx/search?q=pokemon%20tcg
+
+  # ---------------- Revendedores (solo precio: avisan si están cerca del retail) ----------------
+  themexcollector:
+    name: The Mex Collector
+    official_domain: themexcollector.com
+    source_type: reseller
+    method: shopify
+    reseller: true
+    enabled: true
+    interval_seconds: 1200
+    base_url: https://themexcollector.com
+    collection_handle: pokemon
+
+  wunderbox:
+    name: Wunderbox
+    official_domain: wunderbox.com.mx
+    source_type: reseller
+    method: shopify
+    reseller: true
+    enabled: true
+    interval_seconds: 1200
+    base_url: https://www.wunderbox.com.mx
+
+  colecciona:
+    name: Colecciona
+    official_domain: colecciona.mx
+    source_type: reseller
+    method: shopify
+    reseller: true
+    enabled: true
+    interval_seconds: 1200
+    base_url: https://colecciona.mx
+    collection_handle: pokemon
+
+  kantocards:
+    name: Kanto Cards
+    official_domain: kantocards.com
+    source_type: reseller
+    method: shopify
+    reseller: true
+    enabled: true
+    interval_seconds: 1200
+    base_url: https://kantocards.com
+    # Su catálogo completo tiene miles de cartas sueltas (daba error 429): solo producto sellado
+    collection_handles: [booster-boxes, booster-bundle, etbs, 25-aniversario]
+    assume_pokemon: true         # en esas colecciones el título a veces no dice "Pokémon"
 
   amazon:
     name: Amazon México — vendido por Amazon
@@ -144,6 +227,8 @@ stores:
     source_type: retailer_marketplace
     method: walmart_first_party
     enabled: true
-    interval_seconds: 1800       # baja frecuencia: Walmart tiene protección antibot
+    featured: 2                  # ⭐ segundo en la página
+    alert_min_priority: P3       # avisar de CUALQUIER producto TCG vendido por Walmart
+    interval_seconds: 600        # Walmart tiene antibot: si bloquea, el radar se detiene solo y reintenta después
     category_urls:
       - https://www.walmart.com.mx/c/ftp/pokemon-tcg-tarjetas-coleccionables

@@ -2,6 +2,7 @@
 Palacio de Hierro, Costco, y cualquier URL que agregues a mano)."""
 from __future__ import annotations
 
+import re
 import time
 import xml.etree.ElementTree as ET
 
@@ -11,6 +12,8 @@ from ..models import AVAILABLE, OUT_OF_STOCK, MonitorResult, Observation
 from .base import Monitor, extract_jsonld_products, meta_content, parse_price, schema_availability
 
 
+OTHER_TCG = re.compile(r"magic|digimon|one piece|lorcana|yu-?gi-?oh|dragon ball|flesh and blood|star wars|weiss")
+
 # ======================================================================= Shopify
 class ShopifyMonitor(Monitor):
     """Usa el endpoint público de catálogo de Shopify (/products.json), el mismo que usa la tienda.
@@ -19,9 +22,15 @@ class ShopifyMonitor(Monitor):
 
     def run(self) -> MonitorResult:
         base = self.cfg["base_url"].rstrip("/")
-        handle = self.cfg.get("collection_handle")
-        path = f"/collections/{handle}/products.json" if handle else "/products.json"
+        handles = self.cfg.get("collection_handles") or ([self.cfg["collection_handle"]] if self.cfg.get("collection_handle") else [None])
         res = MonitorResult(complete=True)
+        seen: set[str] = set()
+        for handle in handles:
+            path = f"/collections/{handle}/products.json" if handle else "/products.json"
+            self._scan(base, path, res, seen)
+        return res
+
+    def _scan(self, base: str, path: str, res: MonitorResult, seen: set) -> None:
         for page in range(1, int(self.cfg.get("max_pages", 40)) + 1):
             r = self.client.get(f"{base}{path}", params={"limit": 250, "page": page})
             r.raise_for_status()
@@ -30,22 +39,28 @@ class ShopifyMonitor(Monitor):
                 break
             for p in products:
                 title = p.get("title", "")
-                if not is_pokemon_tcg(f"{title} {p.get('vendor', '')} {p.get('product_type', '')}"):
+                ctx = f"{title} {p.get('vendor', '')} {p.get('product_type', '')} {' '.join(p.get('tags', []) if isinstance(p.get('tags'), list) else [str(p.get('tags', ''))])}"
+                if self.cfg.get("assume_pokemon") and not OTHER_TCG.search(ctx.lower()) and "pok" not in title.lower():
+                    title = f"Pokémon TCG {title}"   # colecciones solo de Pokémon cuyos títulos no lo dicen
+                if not is_pokemon_tcg(f"{title} {ctx}"):
                     continue
                 img = (p.get("images") or [{}])[0].get("src")
                 variants = p.get("variants") or []
                 for v in variants:
+                    if f"{p['id']}:{v['id']}" in seen:
+                        continue
+                    seen.add(f"{p['id']}:{v['id']}")
                     vt = v.get("title") or ""
                     full = title if vt in ("", "Default Title") else f"{title} — {vt}"
                     res.observations.append(Observation(
                         store_code=self.code, external_id=f"{p['id']}:{v['id']}",
                         url=f"{base}/products/{p['handle']}" + (f"?variant={v['id']}" if len(variants) > 1 else ""),
                         title=full, availability=AVAILABLE if v.get("available") else OUT_OF_STOCK,
-                        price=parse_price(v.get("price")), seller=self.cfg["name"], seller_type="first_party",
+                        price=parse_price(v.get("price")), seller=self.cfg["name"],
+                        seller_type="reseller" if self.cfg.get("reseller") else "first_party",
                         image_url=img, gtin=v.get("barcode") or None, sku=v.get("sku") or None))
             if len(products) < 250:
                 break
-        return res
 
 
 # ======================================================================= Sitemap + JSON-LD

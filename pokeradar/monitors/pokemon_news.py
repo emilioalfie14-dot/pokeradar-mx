@@ -44,9 +44,16 @@ DATE_EN = re.compile(r"(" + "|".join(MONTHS) + r") (\d{1,2}),? (\d{4})", re.I)
 RELEASE_HINT = re.compile(r"(lanz|disponible|llega|a la venta|available|launch|release|arriv)", re.I)
 
 
+STRONG_TCG = [r"trading card game", r"\btcg\b", r"\bjcc\b", r"juego de cartas", r"elite trainer", r"booster",
+              r"entrenador [eé]lite"]
+NOT_TCG_NEWS = [r"pokopia", r"videojuego", r"video game", r"nintendo switch", r"pok[eé]mon go\b", r"\bunite\b",
+                r"legends", r"leyendas", r"pase de expansi[oó]n", r"expansion pass", r"pocket"]
+
+
 def is_tcg(text: str) -> bool:
+    """Solo comunicados del juego de cartas físico (no videojuegos ni TCG Pocket)."""
     t = text.lower()
-    return any(re.search(p, t) for p in TCG_WORDS)
+    return any(re.search(p, t) for p in STRONG_TCG) and not any(re.search(p, t) for p in NOT_TCG_NEWS)
 
 
 def find_dates(text: str) -> list[tuple[int, str]]:
