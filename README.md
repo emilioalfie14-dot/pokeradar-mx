@@ -20,6 +20,7 @@ Los revendedores de Marketplace se descartan en todas las tiendas (`only_first_p
 | Soriana | Buscador del sitio, solo venta de Soriana, con existencias | 15 min | ✅ |
 | Sam's Club | robots.txt prohíbe su buscador y pide verificación de identidad a robots | — | ⛔ manual |
 | **Mercado Libre** | **Solo la tienda oficial de Pokémon** (por `official_store_id`) | 10 min | 🔧 requiere `ml-auth` + `ml-store` |
+| Revendedores (The Mex Collector, Wunderbox, Colecciona, Kanto Cards) | Precios de referencia; **solo avisa si hay descuento fuerte** (10%+ abajo del retail o bajan 15%+ su precio) | 20 min | ✅ |
 | **Amazon** | **Solo "vendido por Amazon"** vía Keepa (gratis, alertas a tu Telegram) | Keepa | 🔧 configurar Keepa |
 | Palacio de Hierro | Cloudflare bloquea cualquier consulta automática; no se evade | — | ⛔ manual (enlace en el dashboard) |
 

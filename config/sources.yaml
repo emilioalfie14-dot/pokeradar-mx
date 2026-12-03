@@ -48,8 +48,11 @@ seed_expansions:
   - Black Bolt
   - White Flare
 
-# Revendedores: solo avisar cuando el precio esté hasta este % arriba del retail (o abajo).
+# Revendedores: sus precios son REFERENCIA (se ven en la página si están hasta este % arriba del retail)…
 reseller_deal_margin_pct: 10
+# …y por Telegram SOLO se avisa de un buen descuento:
+reseller_alert_below_retail_pct: 10   # el precio está al menos 10% ABAJO del retail
+reseller_alert_drop_pct: 15           # o el revendedor bajó 15%+ su propio precio y quedó cerca del retail
 # Retail típico en MXN por categoría (se usa cuando no hay precio de venta directa del mismo producto).
 retail_reference_mxn:
   elite_trainer_box: 1000

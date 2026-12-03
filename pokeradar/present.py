@@ -65,11 +65,14 @@ def alert_html(kind: str, *, title: str, store: str, price, old_price=None, targ
     return "\n".join(lines)
 
 
-def deal_html(*, title, store, price, ref, ref_src, category, preorder) -> str:
+def deal_html(*, title, store, price, ref, ref_src, category, preorder, prev_price=None) -> str:
     diff = (price - ref) / ref * 100
     vs = f"{abs(diff):.0f}% {'abajo' if diff < 0 else 'arriba'} del retail" if abs(diff) >= 1 else "igual al retail"
-    lines = ["💎 <b>OFERTA EN REVENDEDOR</b>", f"🏬 <b>{esc(store)}</b>", "", f"<b>{esc(title)}</b>", "",
-             f"💰 <b>{money(price)} MXN</b>{' · preventa' if preorder else ''}",
+    p = f"💰 <b>{money(price)} MXN</b>"
+    if prev_price:
+        p += f"  <s>{money(prev_price)}</s> (bajó {(prev_price - price) / prev_price * 100:.0f}%)"
+    lines = ["💎 <b>DESCUENTO EN REVENDEDOR</b>", f"🏬 <b>{esc(store)}</b>", "", f"<b>{esc(title)}</b>", "",
+             p + (" · preventa" if preorder else ""),
              f"📊 Retail de referencia: {money(ref)} ({esc(ref_src)}) → <b>{esc(vs)}</b>",
              f"📦 {esc(CATEGORY_ES.get(category, category))}",
              "⚠️ Es revendedor, no venta directa. Revisa condiciones antes de comprar.",
@@ -286,8 +289,9 @@ def current_deals(conn, settings) -> list[dict]:
 def _deals_section(conn, settings) -> str:
     deals = current_deals(conn, settings)
     resellers = [c.get("name") for c in settings.stores.values() if c.get("reseller") and c.get("enabled")]
-    head = (f'<h2>💎 Revendedores cerca de retail</h2><div class="note">Vigilando: {esc(", ".join(resellers))}. '
-            f'Solo se muestran precios hasta {settings.raw.get("reseller_deal_margin_pct", 10)}% arriba del retail.</div>')
+    head = (f'<h2>💎 Revendedores (solo referencia)</h2><div class="note">Vigilando: {esc(", ".join(resellers))}. '
+            f'Aquí ves los que están cerca del retail (hasta {settings.raw.get("reseller_deal_margin_pct", 10)}% arriba). '
+            f'Por Telegram solo te aviso si hay un descuento fuerte.</div>')
     if not deals:
         return head + '<div class="store"><div class="empty">Ahorita ningún revendedor está cerca del precio retail.</div></div>'
     items = []

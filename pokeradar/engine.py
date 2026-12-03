@@ -137,12 +137,23 @@ class Engine:
         ref, src = self.retail_reference(product)
         if not ref:
             return []
-        margin = float(self.s.raw.get("reseller_deal_margin_pct", 10))
-        if obs.price > ref * (1 + margin / 100):
+        cfg = self.s.raw
+        below_pct = float(cfg.get("reseller_alert_below_retail_pct", 10))
+        drop_pct = float(cfg.get("reseller_alert_drop_pct", 15))
+        margin = float(cfg.get("reseller_deal_margin_pct", 10))
+        under = (ref - obs.price) / ref * 100                     # % abajo del retail
+        prev = self.conn.execute(
+            "SELECT MAX(price) FROM price_history WHERE listing_id=? AND price IS NOT NULL "
+            "AND datetime(timestamp)>=datetime('now','-60 days')", (lid,)).fetchone()[0]
+        own_drop = (prev - obs.price) / prev * 100 if prev and prev > obs.price else 0.0
+        # Buen descuento = claramente abajo del retail, o el revendedor bajó fuerte su propio precio
+        # y quedó cerca del retail. Su precio "normal" cerca del retail NO avisa (solo se muestra de referencia).
+        if not (under >= below_pct or (own_drop >= drop_pct and obs.price <= ref * (1 + margin / 100))):
             return []
         store_name = self.s.stores.get(obs.store_code, {}).get("name", obs.store_code)
         msg = present.deal_html(title=obs.title, store=store_name, price=obs.price, ref=ref, ref_src=src,
-                                category=product["category"], preorder=obs.availability == "preorder")
+                                category=product["category"], preorder=obs.availability == "preorder",
+                                prev_price=prev if own_drop >= drop_pct else None)
         if self._alert("DEAL", product=product, store_code=obs.store_code, listing_id=lid, priority=product["priority"],
                        message=msg, url=obs.url, dedupe=f"DEAL:{lid}:{obs.price}"):
             return ["DEAL"]
