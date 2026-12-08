@@ -85,6 +85,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sleep 420
-          # Si ya hay otra corrida en cola, no duplicar la cadena.
-          queued=$(gh run list -R "$GITHUB_REPOSITORY" -w pokeradar -s queued -L 5 --json databaseId -q 'length')
+          # Si ya hay otra corrida en cola (reciente), no duplicar la cadena.
+          # Se ignoran las que llevan 20+ min "en cola": son corridas atoradas de GitHub
+          # que nunca arrancan y, si se contaran, detendrían el radar.
+          cutoff=$(date -u -d '20 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+          queued=$(gh run list -R "$GITHUB_REPOSITORY" -w pokeradar -s queued -L 20 --json createdAt \
+            -q "[.[] | select(.createdAt > \"$cutoff\")] | length")
           if [ "$queued" = "0" ]; then gh workflow run pokeradar -R "$GITHUB_REPOSITORY" --ref main; fi
