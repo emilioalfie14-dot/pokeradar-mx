@@ -7,6 +7,7 @@ user_agent: "PokeRadarMX/0.1 (monitor personal de inventario; contacto: {contact
 # Lista blanca: ningún request sale hacia un dominio fuera de esta lista.
 allowed_domains:
   - walmart.com.mx
+  - gameplanet.com
   - mercadolibre.com.mx
   - api.mercadolibre.com
   - amazon.com.mx
@@ -146,6 +147,21 @@ stores:
     interval_seconds: 3600       # cada hora
     store_urls:
       - https://www.mercadolibre.com.mx/tienda/pokemon
+
+  gameplanet:
+    name: Gameplanet
+    official_domain: gameplanet.com
+    source_type: retailer
+    method: gameplanet
+    enabled: true
+    featured: 3                  # ⭐ tercero en la página (después de Liverpool y Walmart)
+    alert_min_priority: P3       # avisar de CUALQUIER producto TCG de Gameplanet (tienen muchos restocks)
+    interval_seconds: 300        # cada 5 min (lo más rápido que permite GitHub Actions); en servidor 24/7 bajar a 60
+    sitemap_interval_hours: 1    # busca productos/preventas nuevas cada hora
+    max_urls_per_run: 200
+    sitemaps:
+      - https://gameplanet.com/sitemap.xml
+    url_must_contain: ["pokemon"]
 
   soriana:
     name: Soriana

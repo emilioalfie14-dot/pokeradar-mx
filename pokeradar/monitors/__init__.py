@@ -3,7 +3,7 @@ from .ml_store import MercadoLibreStoreMonitor
 from .pokemon_news import PokemonNewsMonitor
 from .walmart import WalmartMonitor
 from .retailers import CostcoMonitor, LiverpoolMonitor, SorianaMonitor, VtexMonitor
-from .stores import ShopifyMonitor, SitemapJsonLdMonitor
+from .stores import GameplanetMonitor, ShopifyMonitor, SitemapJsonLdMonitor
 
 # method (config/sources.yaml) -> clase. Agregar una tienda nueva = agregar una línea aquí.
 REGISTRY = {
@@ -17,5 +17,6 @@ REGISTRY = {
     "costco_occ": CostcoMonitor,
     "liverpool_search": LiverpoolMonitor,
     "soriana_search": SorianaMonitor,
+    "gameplanet": GameplanetMonitor,
     # "manual": sin monitor automático (Amazon: usar Keepa) -> solo enlaces rápidos en el dashboard.
 }

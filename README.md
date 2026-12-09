@@ -17,6 +17,7 @@ Los revendedores de Marketplace se descartan en todas las tiendas (`only_first_p
 | ⭐ **Liverpool** | Búsqueda del sitio (todas las páginas), **solo lo que vende Liverpool**; avisa de **todo** producto TCG | 5 min | ✅ |
 | Costco | API de catálogo de Costco (SAP), con estado de existencias | 10 min | ✅ |
 | ⭐ **Walmart** | Categoría Pokémon TCG, **solo "vendido por Walmart"**; avisa de **todo** producto TCG | 10 min | ✅ |
+| ⭐ **Gameplanet** | Sitemap oficial → todas las páginas Pokémon TCG, cada una en cada vuelta (venta directa) | 5 min | ✅ nuevo |
 | Soriana | Buscador del sitio, solo venta de Soriana, con existencias | 15 min | ✅ |
 | Sam's Club | robots.txt prohíbe su buscador y pide verificación de identidad a robots | — | ⛔ manual |
 | **Mercado Libre** | **Solo la tienda oficial de Pokémon** (por `official_store_id`) | 10 min | 🔧 requiere `ml-auth` + `ml-store` |

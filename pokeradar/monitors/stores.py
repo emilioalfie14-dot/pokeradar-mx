@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 from ..classify import is_pokemon_tcg
 from ..http import RobotsDisallowed, SourceBlocked
-from ..models import AVAILABLE, OUT_OF_STOCK, MonitorResult, Observation
+from ..models import AVAILABLE, OUT_OF_STOCK, PREORDER, UNKNOWN, MonitorResult, Observation
 from .base import Monitor, extract_jsonld_products, meta_content, parse_price, schema_availability
 
 
@@ -158,3 +158,79 @@ class SitemapJsonLdMonitor(Monitor):
                            price=parse_price(meta_content(html, "product:price:amount")),
                            seller=self.cfg["name"], seller_type="first_party",
                            image_url=meta_content(html, "og:image"))
+
+
+# ======================================================================= Gameplanet
+GP_TCG_SLUG = re.compile(r"trading-card|tcg|\bjcc\b|elite|etb|booster|sobre|bundle|coleccion|collection|premium|"
+                         r"\blata\b|\btin\b|blister|display|mazo|deck|caja", re.I)
+
+
+class GameplanetMonitor(SitemapJsonLdMonitor):
+    """Gameplanet (gameplanet.com): descubre productos Pokémon TCG en su sitemap oficial y revisa CADA página
+    en cada vuelta (sin rotar, para que nada se marque como 'retirado' por no haberlo visitado).
+    Su robots.txt permite páginas de producto y sitemap; prohíbe /api/, /s/ (buscador), /cart, /checkout:
+    esas rutas no se tocan.
+    Disponibilidad: 1) JSON-LD schema.org; 2) campo availableForSale del producto; 3) texto del botón
+    (Agregar al carrito / Preventa / Agotado). Si nada es claro => 'unknown' (no dispara alertas)."""
+    method = "gameplanet"
+
+    def run(self) -> MonitorResult:
+        res = MonitorResult(complete=False)
+        if self._sitemap_due():
+            try:
+                found = self.discover()
+                res.discovered_urls = [u for u in found if GP_TCG_SLUG.search(u.rsplit("/", 2)[-2] if u.endswith("/") else u.rsplit("/", 1)[-1])]
+                self.ctx.kv_set(f"sitemap_last:{self.code}", time.time())
+            except (RobotsDisallowed, SourceBlocked) as exc:
+                self.ctx.log(f"[{self.code}] sitemap no disponible: {exc}")
+        # Lo recién descubierto primero (preventas nuevas), luego lo ya vigilado.
+        urls = list(dict.fromkeys(res.discovered_urls + self.ctx.watch_urls(self.code)))
+        how = {"jsonld": 0, "availableForSale": 0, "boton": 0, "sin_dato": 0}
+        for url in urls[: int(self.cfg.get("max_urls_per_run", 200))]:
+            try:
+                r = self.client.get(url)
+            except RobotsDisallowed:
+                continue
+            if r.status_code in (404, 410):
+                self.ctx.unwatch(url)
+                continue
+            if r.status_code != 200:
+                continue
+            obs, method = self.parse_gameplanet(r.text, str(r.url) if r.url else url)
+            if obs is None or not is_pokemon_tcg(obs.title):
+                self.ctx.unwatch(url)
+                continue
+            how[method] += 1
+            res.observations.append(obs)
+        self.ctx.log(f"[{self.code}] {len(res.observations)} productos TCG · disponibilidad leída por: {how}")
+        return res
+
+    AVAILABLE_FOR_SALE = re.compile(r'\\?"availableForSale\\?"\s*:\s*(true|false)')
+    BTN = re.compile(r"<button[^>]*>(.*?)</button>", re.I | re.S)
+
+    @classmethod
+    def button_availability(cls, html: str) -> str:
+        labels = " | ".join(re.sub(r"<[^>]+>", " ", b) for b in cls.BTN.findall(html)).lower()
+        if re.search(r"pre-?venta|apartar|reservar", labels):
+            return PREORDER
+        if re.search(r"agregar al carrito|añadir al carrito|agregar a la bolsa|comprar ahora", labels):
+            return AVAILABLE
+        if re.search(r"agotado|sin existencias|no disponible|av[ií]same|notificarme", labels):
+            return OUT_OF_STOCK
+        return UNKNOWN
+
+    def parse_gameplanet(self, html: str, url: str) -> tuple[Observation | None, str]:
+        obs = self.parse_page(html, url)
+        if obs is None:
+            return None, "sin_dato"
+        obs.seller, obs.seller_type = self.cfg["name"], "first_party"     # Gameplanet vende directo, sin marketplace
+        if obs.availability != UNKNOWN:
+            return obs, "jsonld"
+        m = self.AVAILABLE_FOR_SALE.search(html)
+        if m:
+            obs.availability = AVAILABLE if m.group(1) == "true" else OUT_OF_STOCK
+            if self.button_availability(html) == PREORDER:
+                obs.availability = PREORDER
+            return obs, "availableForSale"
+        obs.availability = self.button_availability(html)
+        return obs, "boton" if obs.availability != UNKNOWN else "sin_dato"

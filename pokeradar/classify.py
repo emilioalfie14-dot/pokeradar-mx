@@ -19,7 +19,8 @@ CATEGORIES = [
     ("booster_box", "P1", [r"booster box", r"booster display", r"display de sobres", r"caja de 36 sobres",
                            r"36 (sobres|booster)", r"caja de sobres"]),
     ("booster_bundle", "P1", [r"booster bundle", r"paquete de 6 sobres", r"6 sobres", r"\bbundle\b"]),
-    ("elite_trainer_box", "P2", [r"elite trainer", r"\betb\b", r"entrenador elite", r"caja de entrenador"]),
+    ("elite_trainer_box", "P2", [r"elite trainer", r"\betb\b", r"entrenador elite", r"caja de entrenador",
+                                 r"trading card game\b.*\belite\b"]),
     # Productos chicos: se revisan ANTES de "colección/caja" para que un blister no cuente como caja especial.
     ("blister", "P3", [r"blister", r"checklane", r"3 pack", r"3 sobres", r"three booster"]),
     ("tin", "P3", [r"\btins?\b", r"\blata\b"]),

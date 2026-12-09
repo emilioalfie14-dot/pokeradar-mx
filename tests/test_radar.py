@@ -454,3 +454,31 @@ def test_liverpool_pdp_stock():
     from pokeradar.monitors.retailers import LiverpoolMonitor
     assert LiverpoolMonitor.pdp_availability('x "inventoryStatus":true y') == AVAILABLE
     assert LiverpoolMonitor.pdp_availability('x \\"inventoryStatus\\":false y') == OUT_OF_STOCK
+
+
+def test_gameplanet_availability_parsing():
+    """Gameplanet: JSON-LD si existe; si no, availableForSale; si no, el texto del botón."""
+    from pokeradar.models import PREORDER, UNKNOWN
+    from pokeradar.monitors.stores import GameplanetMonitor
+    mon = GameplanetMonitor("gameplanet", {"name": "Gameplanet"}, None, None)
+    head = ('<meta property="og:title" content="POKEMON TRADING CARD GAME MEGA EVOLUTION ME02 PHANTASMAL FLAMES ELITE">'
+            '<meta property="product:price:amount" content="1299.00">')
+    url = "https://gameplanet.com/products/pokemon-trading-card-game-me02-phantasmal-flames-elite-0196214124813"
+    ld = ('<script type="application/ld+json">{"@type":"Product","name":"POKEMON TCG ELITE TRAINER BOX","sku":"1",'
+          '"offers":{"@type":"Offer","price":"999","availability":"https://schema.org/OutOfStock"}}</script>')
+    obs, how = mon.parse_gameplanet(ld, url)
+    assert (obs.availability, how, obs.seller_type) == (OUT_OF_STOCK, "jsonld", "first_party")
+    obs, how = mon.parse_gameplanet(head + r'self.__next_f.push("\"availableForSale\":true")', url)
+    assert (obs.availability, how, obs.price) == (AVAILABLE, "availableForSale", 1299.0)
+    obs, how = mon.parse_gameplanet(head + '<button class="x"><span>Agregar al carrito</span></button>', url)
+    assert (obs.availability, how) == (AVAILABLE, "boton")
+    assert mon.parse_gameplanet(head + "<button>Preventa</button>", url)[0].availability == PREORDER
+    assert mon.parse_gameplanet(head + "<button>Agotado</button>", url)[0].availability == OUT_OF_STOCK
+    assert mon.parse_gameplanet(head, url)[0].availability == UNKNOWN
+    assert classify.category_of(obs.title)[0] == "elite_trainer_box"
+
+
+def test_gameplanet_registered(radar):
+    from pokeradar.monitors import REGISTRY
+    assert radar.s.stores["gameplanet"]["method"] in REGISTRY
+    assert "gameplanet.com" in radar.s.allowed_domains
