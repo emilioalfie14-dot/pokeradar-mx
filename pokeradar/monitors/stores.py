@@ -201,9 +201,30 @@ class GameplanetMonitor(SitemapJsonLdMonitor):
                 self.ctx.unwatch(url)
                 continue
             how[method] += 1
+            self._debug(r.text, url, method, obs)
             res.observations.append(obs)
         self.ctx.log(f"[{self.code}] {len(res.observations)} productos TCG · disponibilidad leída por: {how}")
         return res
+
+    _dbg: dict = {}
+
+    def _debug(self, html: str, url: str, method: str, obs) -> None:
+        """Diagnóstico temporal (GP_DEBUG=1): muestra en el log qué trae la página sobre existencias."""
+        import os
+        if not os.getenv("GP_DEBUG") or self._dbg.get(method, 0) >= 3:
+            return
+        self._dbg[method] = self._dbg.get(method, 0) + 1
+        self.ctx.log(f"[gp-debug] {method} -> {obs.availability} | {url} | {len(html)} bytes")
+        for p in extract_jsonld_products(html)[:1]:
+            self.ctx.log(f"[gp-debug] jsonld offers: {str(p.get('offers'))[:400]}")
+        pat = re.compile(r"stock|existenc|disponib|agotad|carrito|sucursal|inventor|quantity|availab|preventa|comprar|sold", re.I)
+        seen = 0
+        for m in pat.finditer(html):
+            if seen >= 40:
+                break
+            seen += 1
+            frag = re.sub(r"\s+", " ", html[max(0, m.start() - 90): m.end() + 90])
+            self.ctx.log(f"[gp-debug]   …{frag}…")
 
     AVAILABLE_FOR_SALE = re.compile(r'\\?"availableForSale\\?"\s*:\s*(true|false)')
     BTN = re.compile(r"<button[^>]*>(.*?)</button>", re.I | re.S)
