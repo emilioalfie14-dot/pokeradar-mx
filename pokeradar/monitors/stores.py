@@ -217,14 +217,20 @@ class GameplanetMonitor(SitemapJsonLdMonitor):
         self.ctx.log(f"[gp-debug] {method} -> {obs.availability} | {url} | {len(html)} bytes")
         for p in extract_jsonld_products(html)[:1]:
             self.ctx.log(f"[gp-debug] jsonld offers: {str(p.get('offers'))[:400]}")
-        pat = re.compile(r"stock|existenc|disponib|agotad|carrito|sucursal|inventor|quantity|availab|preventa|comprar|sold", re.I)
-        seen = 0
-        for m in pat.finditer(html):
-            if seen >= 40:
-                break
-            seen += 1
-            frag = re.sub(r"\s+", " ", html[max(0, m.start() - 90): m.end() + 90])
-            self.ctx.log(f"[gp-debug]   …{frag}…")
+        hosts = sorted(set(re.findall(r"https?://([a-z0-9.-]+)", html)))
+        self.ctx.log(f"[gp-debug]   hosts: {hosts[:40]}")
+        pats = [r"inventory_quantity", r"manage_inventory", r"allow_backorder", r"stock_location", r"sales_channel",
+                r"publishable", r"pk_[a-z0-9]{8}", r"in_stock|inStock|is_available|isAvailable|available_qty|stock_qty",
+                r"Cargando disponibilidad", r"/api/[a-z0-9/_-]+", r"/store/[a-z0-9/_-]+", r"variants"]
+        sku = (obs.sku or "")[-8:]
+        if sku:
+            pats.append(re.escape(sku))
+        for p in pats:
+            ms = list(re.finditer(p, html, re.I))
+            self.ctx.log(f"[gp-debug]   '{p}': {len(ms)} coincidencias")
+            for m in ms[:3]:
+                frag = re.sub(r"\s+", " ", html[max(0, m.start() - 200): m.end() + 250])
+                self.ctx.log(f"[gp-debug]     …{frag}…")
 
     AVAILABLE_FOR_SALE = re.compile(r'\\?"availableForSale\\?"\s*:\s*(true|false)')
     BTN = re.compile(r"<button[^>]*>(.*?)</button>", re.I | re.S)
