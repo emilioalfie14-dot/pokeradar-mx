@@ -47,7 +47,8 @@ def strip_tags(s: str) -> str:
 
 
 def alert_html(kind: str, *, title: str, store: str, price, old_price=None, target=None, category: str,
-               priority: str, seller: str | None, direct: bool, availability: str = "available") -> str:
+               priority: str, seller: str | None, direct: bool, availability: str = "available",
+               note: str | None = None) -> str:
     icon, label = KIND.get(kind, ("🔔", kind))
     p = f"<b>{money(price)} MXN</b>"
     if old_price:
@@ -59,6 +60,8 @@ def alert_html(kind: str, *, title: str, store: str, price, old_price=None, targ
     lines.append(f"📦 {esc(CATEGORY_ES.get(category, category))} · {esc(PRIORITY_ES.get(priority, priority))}")
     if availability == "unknown":
         lines.append("❔ Apareció en la tienda oficial, pero no puedo confirmar existencias: revisa antes de ir.")
+    if note:
+        lines.append(f"📍 {esc(note)}")
     if direct:
         lines.append(f"✅ <b>Venta directa de {esc(seller or store)}</b> (no revendedor)")
     else:

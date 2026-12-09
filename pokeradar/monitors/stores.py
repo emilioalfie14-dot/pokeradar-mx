@@ -170,8 +170,10 @@ class GameplanetMonitor(SitemapJsonLdMonitor):
     en cada vuelta (sin rotar, para que nada se marque como 'retirado' por no haberlo visitado).
     Su robots.txt permite páginas de producto y sitemap; prohíbe /api/, /s/ (buscador), /cart, /checkout:
     esas rutas no se tocan.
-    Disponibilidad: 1) JSON-LD schema.org; 2) campo availableForSale del producto; 3) texto del botón
-    (Agregar al carrito / Preventa / Agotado). Si nada es claro => 'unknown' (no dispara alertas)."""
+    Disponibilidad: JSON-LD schema.org (InStock solo cuando hay existencia; sin el campo = agotado).
+    OJO: ese InStock cuenta también existencias en SUCURSALES. La existencia exacta para envío a domicilio la
+    consulta la página después con una función interna (equivalente a su /api/, que su robots.txt pide no usar),
+    así que no se usa: las alertas avisan que puede ser solo "Recoger en sucursal"."""
     method = "gameplanet"
 
     def run(self) -> MonitorResult:
@@ -201,36 +203,9 @@ class GameplanetMonitor(SitemapJsonLdMonitor):
                 self.ctx.unwatch(url)
                 continue
             how[method] += 1
-            self._debug(r.text, url, method, obs)
             res.observations.append(obs)
         self.ctx.log(f"[{self.code}] {len(res.observations)} productos TCG · disponibilidad leída por: {how}")
         return res
-
-    _dbg: dict = {}
-
-    def _debug(self, html: str, url: str, method: str, obs) -> None:
-        """Diagnóstico temporal (GP_DEBUG=1): muestra en el log qué trae la página sobre existencias."""
-        import os
-        if not os.getenv("GP_DEBUG") or self._dbg.get(method, 0) >= 3:
-            return
-        self._dbg[method] = self._dbg.get(method, 0) + 1
-        self.ctx.log(f"[gp-debug] {method} -> {obs.availability} | {url} | {len(html)} bytes")
-        for p in extract_jsonld_products(html)[:1]:
-            self.ctx.log(f"[gp-debug] jsonld offers: {str(p.get('offers'))[:400]}")
-        hosts = sorted(set(re.findall(r"https?://([a-z0-9.-]+)", html)))
-        self.ctx.log(f"[gp-debug]   hosts: {hosts[:40]}")
-        pats = [r"inventory_quantity", r"manage_inventory", r"allow_backorder", r"stock_location", r"sales_channel",
-                r"publishable", r"pk_[a-z0-9]{8}", r"in_stock|inStock|is_available|isAvailable|available_qty|stock_qty",
-                r"Cargando disponibilidad", r"/api/[a-z0-9/_-]+", r"/store/[a-z0-9/_-]+", r"variants"]
-        sku = (obs.sku or "")[-8:]
-        if sku:
-            pats.append(re.escape(sku))
-        for p in pats:
-            ms = list(re.finditer(p, html, re.I))
-            self.ctx.log(f"[gp-debug]   '{p}': {len(ms)} coincidencias")
-            for m in ms[:3]:
-                frag = re.sub(r"\s+", " ", html[max(0, m.start() - 200): m.end() + 250])
-                self.ctx.log(f"[gp-debug]     …{frag}…")
 
     AVAILABLE_FOR_SALE = re.compile(r'\\?"availableForSale\\?"\s*:\s*(true|false)')
     BTN = re.compile(r"<button[^>]*>(.*?)</button>", re.I | re.S)
@@ -252,6 +227,10 @@ class GameplanetMonitor(SitemapJsonLdMonitor):
             return None, "sin_dato"
         obs.seller, obs.seller_type = self.cfg["name"], "first_party"     # Gameplanet vende directo, sin marketplace
         if obs.availability != UNKNOWN:
+            return obs, "jsonld"
+        if extract_jsonld_products(html):
+            # Gameplanet solo pone "availability: InStock" cuando hay existencia; si el campo no viene, está agotado.
+            obs.availability = OUT_OF_STOCK
             return obs, "jsonld"
         m = self.AVAILABLE_FOR_SALE.search(html)
         if m:

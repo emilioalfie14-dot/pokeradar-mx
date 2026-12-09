@@ -162,6 +162,7 @@ stores:
     sitemaps:
       - https://gameplanet.com/sitemap.xml
     url_must_contain: ["pokemon"]
+    alert_note: "Puede ser solo para recoger en sucursal. Si en línea dice Agotado, elige Recoger en sucursal y busca una tienda con existencia."
 
   soriana:
     name: Soriana

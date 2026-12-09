@@ -53,7 +53,6 @@ jobs:
           ML_REFRESH_TOKEN: ${{ secrets.ML_REFRESH_TOKEN }}
           ML_AUTH_CODE: ${{ inputs.ml_code }}
           ML_STORE_URL: ${{ inputs.ml_store_url }}
-          GP_DEBUG: "1"
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python -m pokeradar tick
       - name: Guardar base de datos

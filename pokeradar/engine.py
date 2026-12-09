@@ -337,4 +337,5 @@ class Engine:
         return present.alert_html(kind, title=obs.title, store=store_name, price=obs.price, old_price=old_price,
                                   target=target, category=product["category"], priority=product["priority"],
                                   seller=(store_name if obs.seller_type == "first_party" else obs.seller), direct=direct,
-                                  availability=obs.availability)
+                                  availability=obs.availability,
+                                  note=self.s.stores.get(obs.store_code, {}).get("alert_note"))

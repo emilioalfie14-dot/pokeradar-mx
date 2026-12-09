@@ -475,6 +475,8 @@ def test_gameplanet_availability_parsing():
     assert mon.parse_gameplanet(head + "<button>Preventa</button>", url)[0].availability == PREORDER
     assert mon.parse_gameplanet(head + "<button>Agotado</button>", url)[0].availability == OUT_OF_STOCK
     assert mon.parse_gameplanet(head, url)[0].availability == UNKNOWN
+    ld_none = ld.replace(',"availability":"https://schema.org/OutOfStock"', "")
+    assert mon.parse_gameplanet(ld_none, url)[0].availability == OUT_OF_STOCK    # sin campo = agotado
     assert classify.category_of(obs.title)[0] == "elite_trainer_box"
 
 
@@ -482,3 +484,7 @@ def test_gameplanet_registered(radar):
     from pokeradar.monitors import REGISTRY
     assert radar.s.stores["gameplanet"]["method"] in REGISTRY
     assert "gameplanet.com" in radar.s.allowed_domains
+    from pokeradar import present
+    html = present.alert_html("RESTOCK", title="X", store="Gameplanet", price=999, category="elite_trainer_box",
+                              priority="P2", seller=None, direct=True, note=radar.s.stores["gameplanet"]["alert_note"])
+    assert "Recoger en sucursal" in html
