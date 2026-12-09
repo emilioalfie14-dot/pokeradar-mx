@@ -9,12 +9,13 @@ for host in ("https://gameplanet.com", "https://gx.gameplanet.com"):
         r = c.get(host + "/robots.txt", check_robots=False); print("==", host, r.status_code); print(r.text[:1500])
     except Exception as e: print(host, e)
 html = c.get(url).text
-srcs = list(dict.fromkeys(re.findall(r'src="(/_next/static/[^"]+\.js)"', html)))
+srcs = list(dict.fromkeys(re.findall(r'(?:src|href)="([^"]*/_next/static/[^"]+?\.js)[^"]*"', html)))
+print(re.findall(r'<script[^>]*src="[^"]*"', html)[:5])
 print("chunks:", len(srcs))
 pat = re.compile(r"disponibilidad|inventar|existenc|gx\.gameplanet|/api/[A-Za-z0-9/_\-\[\]]+|/store/[A-Za-z0-9/_\-]+|sucursal|stock", re.I)
 for s in srcs:
     try:
-        js = c.get("https://gameplanet.com" + s).text
+        js = c.get(s if s.startswith("http") else "https://gameplanet.com" + s).text
     except Exception as e:
         print("skip", s, e); continue
     hits = list(pat.finditer(js))
