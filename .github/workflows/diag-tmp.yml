@@ -1,0 +1,13 @@
+name: diag-tmp
+on: { workflow_dispatch: {} }
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        with: { path: data/pokeradar.db, key: radar-db-none, restore-keys: radar-db- }
+      - run: python scripts/diag_tmp.py
