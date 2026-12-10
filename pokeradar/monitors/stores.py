@@ -32,7 +32,9 @@ class ShopifyMonitor(Monitor):
 
     def _scan(self, base: str, path: str, res: MonitorResult, seen: set) -> None:
         for page in range(1, int(self.cfg.get("max_pages", 40)) + 1):
-            r = self.client.get(f"{base}{path}", params={"limit": 250, "page": page})
+            # Algunas tiendas (Mexplay) dan precios en USD por defecto; la cookie de Shopify Markets los da en MXN.
+            hdrs = {"Cookie": "cart_currency=MXN; localization=MX"} if self.cfg.get("force_mxn") else None
+            r = self.client.get(f"{base}{path}", params={"limit": 250, "page": page}, headers=hdrs)
             if r.status_code == 404 and "/collections/" in path:
                 return                      # colección que la tienda quitó o renombró: se salta, no tumba la tienda
             r.raise_for_status()

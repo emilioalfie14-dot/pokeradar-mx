@@ -565,3 +565,25 @@ def test_fastlane_walmart_category_first_party_only(tmp_path, monkeypatch):
     assert found["00019621415884"][0].id == "bb-30th"
     assert found["00019621415884"][1].availability == "available" and found["00019621415884"][1].price == 899
     assert "1" not in found
+
+
+def test_shopify_force_mxn_sends_currency_cookie():
+    from pokeradar.monitors.stores import ShopifyMonitor
+    seen = {}
+
+    class Resp:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return {"products": []}
+
+    class Client:
+        def get(self, url, params=None, headers=None, **k):
+            seen["h"] = headers
+            return Resp()
+
+    class Ctx:
+        def log(self, *a): pass
+    mon = ShopifyMonitor("mexplay", {"name": "Mexplay", "base_url": "https://www.mexplay.com",
+                                     "collection_handles": ["pkm-etb"], "force_mxn": True, "reseller": True}, Client(), Ctx())
+    mon.run()
+    assert "cart_currency=MXN" in seen["h"]["Cookie"]

@@ -276,6 +276,7 @@ stores:
     interval_seconds: 1200
     base_url: https://www.mexplay.com
     collection_handles: [pkm-sellado, pkm-etb]
+    force_mxn: true              # su catálogo público viene en USD; así llega en pesos (como en su página)
 
   amazon:
     name: Amazon México — vendido por Amazon
