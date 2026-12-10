@@ -41,10 +41,10 @@ STATE_PATH = ROOT / "data" / "fastlane.json"
 STATUS_ES = {AVAILABLE: "Disponible", PREORDER: "Preventa", OUT_OF_STOCK: "Agotado", UNKNOWN: "Sin dato"}
 
 DEFAULT_STORES = {          # segundos entre revisiones de cada producto vigilado en esa tienda
-    "liverpool": 30,
-    "gameplanet": 30,
-    "walmart": 60,           # Walmart tiene antibot: más espaciado
-    "juguetron": 60,
+    "liverpool": 15,
+    "gameplanet": 15,
+    "walmart": 45,           # Walmart tiene antibot: más espaciado
+    "juguetron": 30,
     "chedraui": 90,
     "mixup": 90,
 }
@@ -258,7 +258,7 @@ class FastLane:
         self.s, self.log = settings, log
         fl = settings.raw.get("fastlane") or {}
         self.intervals = {**DEFAULT_STORES, **(fl.get("stores") or {})}
-        self.discovery_every = float(fl.get("discovery_minutes", 20)) * 60
+        self.discovery_every = float(fl.get("discovery_minutes", 5)) * 60
         self.confirm_after = float(fl.get("confirm_seconds", 4))
         self.realert_minutes = float(fl.get("realert_minutes", 30))
         import os
@@ -459,7 +459,7 @@ class FastLane:
             for w in self.wanted:
                 by.setdefault(w.id, set()).add("Walmart")
         lines = ["🎯 <b>Carril rápido ENCENDIDO</b>",
-                 "Reviso tus productos LOS QUIERO cada 30–60 s, las 24 horas.", ""]
+                 "Reviso tus productos LOS QUIERO cada 15–45 s, las 24 horas.", ""]
         for w in self.wanted:
             tiendas = ", ".join(sorted(by.get(w.id, []))) or "aún no lo encuentro en tiendas"
             lines.append(f"• <b>{esc(w.name)}</b>: {esc(tiendas)}")

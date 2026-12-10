@@ -79,15 +79,15 @@ engine:
 
 # 🎯 Carril rápido (python -m pokeradar fastlane): productos de config/wanted.yaml, 24/7 en el servidor.
 fastlane:
-  discovery_minutes: 20        # cada cuánto busca en qué páginas de cada tienda están tus productos
+  discovery_minutes: 5         # cada cuánto busca páginas NUEVAS (productos recién publicados) en cada tienda
   confirm_seconds: 4           # re-confirma el stock a los 4 s antes de avisar (evita falsos positivos)
   realert_minutes: 30          # no repite la misma alerta antes de 30 min (salvo que se agote y vuelva)
   walmart_pages: 3             # Walmart bloquea sus páginas de producto a servidores: se lee su categoría (3 páginas)
   stores:                      # segundos entre revisiones de cada producto
-    liverpool: 30
-    gameplanet: 30
-    walmart: 60                # antibot: más espaciado
-    juguetron: 60
+    liverpool: 15
+    gameplanet: 15
+    walmart: 45                # antibot: más espaciado
+    juguetron: 30
 
 stores:
   pokemon_news:

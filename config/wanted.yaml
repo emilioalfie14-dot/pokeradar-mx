@@ -78,3 +78,53 @@ wanted:
     exclude: ["booster bundle", "bundle", "black bolt"]
     urls:
       - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-scarlet-violet-white-flare-elite-trainer-box-en-ingles-1-pieza/00019621411361
+
+  # --- agregados el 10-dic (capturas de Emilio) ---
+  - id: etb-pitch-black
+    name: Pitch Black — Elite Trainer Box
+    all:
+      - ["pitch black"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle", "sleeved", "blister"]
+
+  - id: etb-perfect-order
+    name: Perfect Order — Elite Trainer Box
+    all:
+      - ["perfect order", "equilibrio perfecto", "orden perfecto"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle", "build & battle", "build and battle"]
+
+  - id: etb-ascended-heroes
+    name: Ascended Heroes — Elite Trainer Box
+    all:
+      - ["ascended heroes", "ascenso heroico", "heroes ascendidos"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle", "mini tin", "poster", "sticker"]
+
+  - id: etb-phantasmal-flames
+    name: Phantasmal Flames — Elite Trainer Box
+    all:
+      - ["phantasmal flames", "llamas fantasmales", "llamas fantasmagoricas"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle", "booster box"]
+
+  - id: etb-obsidian-flames
+    name: Obsidian Flames — Elite Trainer Box
+    all:
+      - ["obsidian flames", "llamas obsidianas"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle"]
+
+  - id: etb-battle-styles
+    name: Battle Styles — Elite Trainer Box (busca el Single Strike rojo)
+    all:
+      - ["battle styles", "estilos de combate", "estilos de batalla"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle"]
+
+  - id: etb-paradox-rift
+    name: Paradox Rift — Elite Trainer Box (Roaring Moon o Iron Valiant)
+    all:
+      - ["paradox rift", "brecha paradojica"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle"]
