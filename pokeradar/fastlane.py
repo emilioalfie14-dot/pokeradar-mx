@@ -47,9 +47,6 @@ DEFAULT_STORES = {          # segundos entre revisiones de cada producto vigilad
     "juguetron": 30,
     "chedraui": 90,
     "mixup": 90,
-    "mexplay": 30,
-    "colecciona": 30,
-    "kantocards": 30,
 }
 
 
@@ -329,13 +326,13 @@ class FastLane:
         for w in self.wanted:
             for u in w.urls:
                 code = store_of(u, self.s)
-                if code and code != "walmart":          # Walmart se revisa por su página de categoría
+                if code and code != "walmart" and not self.s.stores[code].get("reseller"):  # Walmart va por categoría; revendedores: solo referencia
                     out[u] = {"wanted": w.id, "store": code, "origin": "manual"}
         for u, info in self.state["urls"].items():
             if not u.startswith("http"):
                 continue
             if info.get("origin") == "descubierto" and info.get("wanted") in ids and u not in out \
-                    and info.get("store") != "walmart":
+                    and info.get("store") != "walmart" and not self.s.stores.get(info.get("store"), {}).get("reseller"):
                 out[u] = info
         return out
 
@@ -343,7 +340,7 @@ class FastLane:
         if not force and time.time() - self.state.get("last_discovery", 0) < self.discovery_every:
             return
         self.wanted = load_wanted()
-        # Walmart va por categoría; los revendedores (Colecciona, Kanto Cards) solo con los links que tú das
+        # Walmart va por categoría; los revendedores no entran al carril rápido (solo referencia de precio)
         stores = [c for c in self.intervals if c in self.s.stores and c != "walmart"
                   and not self.s.stores[c].get("reseller")]
         found = discover(self.s, self.client, self.wanted, stores, self.log)

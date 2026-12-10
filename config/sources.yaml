@@ -89,9 +89,7 @@ fastlane:
     gameplanet: 15
     walmart: 45                # antibot: más espaciado
     juguetron: 30
-    mexplay: 30
-    colecciona: 30
-    kantocards: 30
+    # Revendedores (Mexplay, Colecciona, Kanto Cards) NO van aquí: son solo referencia de precio.
 
 stores:
   pokemon_news:
@@ -114,16 +112,6 @@ stores:
     interval_seconds: 300
     base_url: https://juguetibici.com
     # collection_handle: pokemon   # si la tienda tiene colección dedicada, ponla aquí (más rápido)
-
-  mexplay:
-    name: Mexplay
-    official_domain: mexplay.com
-    source_type: retailer
-    method: shopify
-    enabled: true
-    interval_seconds: 600
-    base_url: https://www.mexplay.com
-    collection_handle: pkm-sellado
 
   juguetron:
     name: Juguetron
@@ -275,8 +263,19 @@ stores:
     interval_seconds: 1200
     base_url: https://kantocards.com
     # Su catálogo completo tiene miles de cartas sueltas (daba error 429): solo producto sellado
-    collection_handles: [booster-boxes, booster-bundle, etbs, 25-aniversario]
+    collection_handles: [booster-boxes, booster-bundle, etbs, elite-trainer-box, 25-aniversario]
     assume_pokemon: true         # en esas colecciones el título a veces no dice "Pokémon"
+
+  mexplay:
+    name: Mexplay
+    official_domain: mexplay.com
+    source_type: reseller
+    method: shopify
+    reseller: true
+    enabled: true
+    interval_seconds: 1200
+    base_url: https://www.mexplay.com
+    collection_handles: [pkm-sellado, pkm-etb]
 
   amazon:
     name: Amazon México — vendido por Amazon

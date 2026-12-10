@@ -54,10 +54,6 @@ STORES = {
         "cart": "https://www.juguetron.mx/checkout/#/cart",
     },
 }
-for _dom, _name in (("mexplay.com", "Mexplay"), ("colecciona.mx", "Colecciona"), ("kantocards.com", "Kanto Cards")):
-    STORES[_dom] = {"name": _name, "login": f"https://{'www.' if _dom == 'mexplay.com' else ''}{_dom}/account/login",
-                    "add": r"agregar al carrito|añadir al carrito|add to cart|comprar ahora",
-                    "cart": f"https://{'www.' if _dom == 'mexplay.com' else ''}{_dom}/cart"}
 NEVER_CLICK = re.compile(r"pagar|confirmar|realizar pedido|place order|finalizar|comprar y pagar|pay", re.I)
 
 

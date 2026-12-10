@@ -33,6 +33,8 @@ class ShopifyMonitor(Monitor):
     def _scan(self, base: str, path: str, res: MonitorResult, seen: set) -> None:
         for page in range(1, int(self.cfg.get("max_pages", 40)) + 1):
             r = self.client.get(f"{base}{path}", params={"limit": 250, "page": page})
+            if r.status_code == 404 and "/collections/" in path:
+                return                      # colección que la tienda quitó o renombró: se salta, no tumba la tienda
             r.raise_for_status()
             products = r.json().get("products", [])
             if not products:
