@@ -234,7 +234,7 @@ FILTER_JS = r"""
   function apply(){
     var shown=0;
     $('.item').forEach(function(it){
-      if(it.classList.contains('ref')){it.classList.toggle('hide',st.s!=='all');return;}  // revendedores: siempre visibles
+      if(it.classList.contains('ref')){it.classList.toggle('hide',st.s!=='all'&&it.dataset.store!==st.s);return;}  // revendedores: siempre visibles
       var d=it.dataset, ok=true;
       if(st.v==='av') ok=d.avail==='av'||d.avail==='pre';
       else if(st.v==='new') ok=d.new==='1';
@@ -246,7 +246,7 @@ FILTER_JS = r"""
       it.classList.toggle('hide',!ok); if(ok) shown++;
     });
     $('.store').forEach(function(box){
-      if(box.classList.contains('refbox')){box.classList.toggle('hide',st.s!=='all');return;}
+      if(box.classList.contains('refbox')){var m=st.s==='all'||box.dataset.store===st.s;box.classList.toggle('hide',!m);if(m&&st.s!=='all')box.open=true;return;}
       var vis=box.querySelectorAll('.item:not(.hide)').length, any=box.querySelectorAll('.item').length;
       var cnt=box.querySelector('.count'); if(cnt&&cnt.dataset.fixed!=='1'){cnt.textContent=vis;cnt.classList.toggle('zero',!vis);}
       var filtering=st.v!=='av'||st.c!=='all'||st.q||st.s!=='all';
@@ -317,6 +317,39 @@ def _deals_section(conn, settings) -> str:
                      f'<span class="chip deal">{esc(vs)}</span><span class="chip">{esc(d["store_name"])}</span>'
                      f'<span class="chip">retail {money(d["ref"])}</span></div></div><span class="go">›</span></a>')
     return head + '<div class="store refbox">' + "".join(items) + "</div>" + wanted_html
+
+
+def _reseller_stores_section(conn, settings, resellers) -> str:
+    """Una caja por revendedor (Mexplay, Colecciona, Kanto Cards…) con sus cajas grandes disponibles. Solo referencia."""
+    from .classify import is_asian_edition, is_pokemon_tcg
+    if not resellers:
+        return ""
+    defaults = settings.raw.get("retail_reference_mxn") or {}
+    out = ['<h2>💎 Revendedores — solo referencia de precio</h2><div class="note">No es venta directa. '
+           'Te aviso por Telegram solo si alguno tiene un buen descuento.</div>']
+    for st in sorted(resellers, key=lambda r: r["name"]):
+        rows = conn.execute("""
+            SELECT l.*, p.category FROM listings l JOIN products p ON p.id=l.product_id
+            WHERE l.store_id=? AND l.availability IN ('available','preorder') AND l.price IS NOT NULL
+              AND p.priority IN ('P0','P1','P2') ORDER BY l.price""", (st["id"],)).fetchall()
+        rows = [r for r in rows if is_pokemon_tcg(r["title"]) and not is_asian_edition(r["title"])]
+        code = esc(st["code"])
+        out.append(f'<details class="store refbox" data-store="{code}"><summary><span>💎 {esc(st["name"])}</span>'
+                   f'<span class="count" data-fixed="1">{len(rows)}</span></summary>')
+        if not rows:
+            out.append('<div class="empty">Sin cajas grandes disponibles ahorita.</div>')
+        for d in rows:
+            img = f'<img src="{esc(d["image_url"])}" alt="" loading="lazy">' if d["image_url"] else '<div class="noimg">💎</div>'
+            ref = defaults.get(d["category"])
+            vs = ""
+            if ref:
+                pct = (d["price"] - ref) / ref * 100
+                vs = f'<span class="chip">{abs(pct):.0f}% {"abajo" if pct < 0 else "arriba"} del retail</span>'
+            out.append(f'<a class="item ref" data-store="{code}" href="{esc(d["url"])}" target="_blank" rel="noopener">{img}'
+                       f'<div class="info"><div class="title">{esc(d["title"])}</div><div class="meta">'
+                       f'<span class="price">{money(d["price"])}</span>{vs}</div></div><span class="go">›</span></a>')
+        out.append("</details>")
+    return "".join(out)
 
 
 def wanted_reseller_listings(conn, settings) -> list[tuple[str, list[dict]]]:
@@ -433,6 +466,9 @@ def render_site(conn, settings) -> str:
     store_chips = "".join(
         f'<button class="f" data-s="{esc(s["code"])}">{"⭐ " if settings.stores.get(s["code"], {}).get("featured") else ""}'
         f'{esc(s["name"].split(" —")[0])}</button>' for s in shops if s["monitoring_status"] != "disabled")
+    resellers = [s for s in stores if settings.stores.get(s["code"], {}).get("reseller")
+                 and settings.stores.get(s["code"], {}).get("enabled")]
+    store_chips += "".join(f'<button class="f" data-s="{esc(s["code"])}">💎 {esc(s["name"])}</button>' for s in resellers)
 
     parts = [f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -487,6 +523,7 @@ def render_site(conn, settings) -> str:
         parts += [_item_html(r, r["id"] in new_ids, code_of[s["id"]]) for r in items]
         parts.append("</details>")
 
+    parts.append(_reseller_stores_section(conn, settings, resellers))
     parts.append(_deals_section(conn, settings))
     ann = conn.execute("SELECT * FROM official_announcements ORDER BY COALESCE(release_date, announcement_date) DESC LIMIT 6").fetchall()
     if ann:

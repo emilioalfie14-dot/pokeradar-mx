@@ -167,7 +167,7 @@ class Engine:
         return bool(self.s.stores.get(store_code, {}).get("reseller"))
 
     def _process_observation(self, sid: int, obs: Observation, bootstrap: bool) -> list[str]:
-        if self._is_reseller(obs.store_code):
+        if self._is_reseller(obs.store_code) or obs.seller_type == "reseller":
             return self._process_reseller(sid, obs)
         return self._process_direct(sid, obs, bootstrap)
 

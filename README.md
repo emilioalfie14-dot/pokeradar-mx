@@ -7,7 +7,7 @@ y bajas de precio, y te avisa por Telegram (iPhone/computadora) y correo. **No c
 ## 🎯 v2: carril rápido "LOS QUIERO" + compra asistida
 
 - **`config/wanted.yaml`**: tus productos más buscados. Se reconocen por nombre (inglés/español) en Walmart, Liverpool,
-  Gameplanet, Juguetron, Chedraui y Mixup. Para agregar uno, copia un bloque y edítalo (desde GitHub en el iPhone se puede).
+  Gameplanet, Juguetron y Chedraui. Para agregar uno, copia un bloque y edítalo (desde GitHub en el iPhone se puede).
 - **`python -m pokeradar fastlane`** (en el servidor 24/7): revisa esos productos cada 30–60 s, confirma el stock dos veces
   y avisa con 🚨 en Telegram + push urgente por ntfy + compra asistida.
   - Walmart bloquea sus páginas de producto a servidores; el carril lee su **categoría** (3 páginas) y solo cuenta

@@ -2,6 +2,7 @@
 Palacio de Hierro, Costco, y cualquier URL que agregues a mano)."""
 from __future__ import annotations
 
+import functools
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -13,6 +14,15 @@ from .base import Monitor, extract_jsonld_products, meta_content, parse_price, s
 
 
 OTHER_TCG = re.compile(r"magic|digimon|one piece|lorcana|yu-?gi-?oh|dragon ball|flesh and blood|star wars|weiss")
+
+@functools.lru_cache(maxsize=1)
+def _retail_refs() -> dict:
+    from ..settings import load_settings
+    try:
+        return load_settings().raw.get("retail_reference_mxn") or {}
+    except Exception:
+        return {}
+
 
 # ======================================================================= Shopify
 class ShopifyMonitor(Monitor):
@@ -225,11 +235,23 @@ class GameplanetMonitor(SitemapJsonLdMonitor):
             return OUT_OF_STOCK
         return UNKNOWN
 
+    def _flag_overpriced(self, obs: Observation) -> None:
+        """Si Gameplanet pide mucho más que el retail (ej. ETB a $2,999), es precio de revendedor: solo referencia."""
+        factor = self.cfg.get("max_price_vs_retail")
+        if not factor or not obs.price:
+            return
+        from ..classify import category_of
+        ref = _retail_refs().get(category_of(obs.title or "")[0])
+        if ref and obs.price > float(ref) * float(factor):
+            obs.seller_type = "reseller"
+            obs.seller = f'{self.cfg["name"]} (precio de revendedor)'
+
     def parse_gameplanet(self, html: str, url: str) -> tuple[Observation | None, str]:
         obs = self.parse_page(html, url)
         if obs is None:
             return None, "sin_dato"
         obs.seller, obs.seller_type = self.cfg["name"], "first_party"     # Gameplanet vende directo, sin marketplace
+        self._flag_overpriced(obs)
         if obs.availability != UNKNOWN:
             return obs, "jsonld"
         if extract_jsonld_products(html):

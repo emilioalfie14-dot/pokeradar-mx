@@ -46,7 +46,6 @@ DEFAULT_STORES = {          # segundos entre revisiones de cada producto vigilad
     "walmart": 45,           # Walmart tiene antibot: más espaciado
     "juguetron": 30,
     "chedraui": 90,
-    "mixup": 90,
 }
 
 
@@ -389,7 +388,8 @@ class FastLane:
         st.update({"availability": obs.availability, "price": obs.price, "title": obs.title or st.get("title"),
                    "last_check": time.time(), "wanted": w.id, "store": code,
                    "origin": info.get("origin", st.get("origin"))})
-        buyable_now = obs.availability in BUYABLE
+        # Solo venta directa a precio normal (ej. Gameplanet a precio de revendedor no cuenta)
+        buyable_now = obs.availability in BUYABLE and obs.seller_type not in ("reseller", "marketplace_seller")
         was_buyable = prev in BUYABLE
         recently = time.time() - st.get("last_alert", 0) < self.realert_minutes * 60
         if buyable_now and (not was_buyable or first_seen) and not recently:

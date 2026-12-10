@@ -9,7 +9,6 @@ allowed_domains:
   - walmart.com.mx
   - mexplay.com
   - chedraui.com.mx
-  - mixup.com
   - gameplanet.com
   - mercadolibre.com.mx
   - api.mercadolibre.com
@@ -134,17 +133,6 @@ stores:
     queries: [pokemon]
     max_results: 300
 
-  mixup:
-    name: Mixup
-    official_domain: mixup.com
-    source_type: retailer
-    method: vtex                 # VTEX; vendedor "1" = Mixup (Promotora Musical)
-    enabled: true
-    interval_seconds: 900
-    base_url: https://www.mixup.com
-    queries: [pokemon]
-    max_results: 300
-
   liverpool:
     name: Liverpool
     official_domain: liverpool.com.mx
@@ -200,6 +188,9 @@ stores:
     sitemaps:
       - https://gameplanet.com/sitemap.xml
     url_must_contain: ["pokemon"]
+    # Gameplanet vende algunas cajas a precio de revendedor (ej. ETB a $2,999): si el precio pasa 1.8× el retail
+    # de referencia, se trata como revendedor (solo referencia, sin alertas de restock ni compra asistida).
+    max_price_vs_retail: 1.8
     alert_note: "Puede ser solo para recoger en sucursal. Si en línea dice Agotado, elige Recoger en sucursal y busca una tienda con existencia."
 
   soriana:

@@ -606,3 +606,27 @@ def test_wanted_items_in_resellers_always_show_as_reference(radar):
     html = present.render_site(radar.conn, radar.s)
     sec = html[html.index("LOS QUIERO en revendedores"):]
     assert "2,499" in sec and "2,199" in sec and "Agotado" in sec and 'class="item ref"' in sec
+
+
+def test_gameplanet_overpriced_is_reference_only_and_resellers_show_as_stores(radar):
+    """Gameplanet a precio de revendedor (ETB a $2,999) no sale como venta directa ni alerta; revendedores salen como tiendas."""
+    from pokeradar import present
+    from pokeradar.monitors.stores import GameplanetMonitor
+    mon = GameplanetMonitor("gameplanet", radar.s.stores["gameplanet"], None, None)
+    mk = lambda ext, t, p: Observation("gameplanet", ext, f"https://gameplanet.com/products/{ext}", t, AVAILABLE, p,
+                                       seller_type="first_party")
+    caro, normal = mk("a", "POKEMON TCG MEGA EVOLUTION ASCENDED HEROES ELITE TRAINER BOX INGLES", 2999.99), \
+        mk("b", "POKEMON TCG MEGA EVOLUTION PERFECT ORDER ELITE TRAINER BOX INGLES", 1399.99)
+    mon._flag_overpriced(caro); mon._flag_overpriced(normal)
+    assert caro.seller_type == "reseller" and normal.seller_type == "first_party"
+    radar.engine.process("gameplanet", MonitorResult(observations=[caro, normal]))
+    assert radar.conn.execute("SELECT COUNT(*) FROM alerts WHERE alert_type!='DEAL'").fetchone()[0] <= 1
+    radar.engine.process("mexplay", MonitorResult(observations=[Observation(
+        "mexplay", "m1", "https://www.mexplay.com/products/m1", "Pokémon TCG Perfect Order Elite Trainer Box", AVAILABLE, 1000.0,
+        seller_type="reseller")]))
+    radar.s.stores["mexplay"]["enabled"] = True
+    html = present.render_site(radar.conn, radar.s)
+    main = html[html.index("<main>"):html.index("Revendedores — solo referencia")]
+    assert "ASCENDED HEROES ELITE" not in main and "PERFECT ORDER ELITE TRAINER BOX INGLES" in main
+    assert 'data-s="mexplay"' in html and 'class="store refbox" data-store="mexplay"' in html
+    assert "mixup" not in radar.s.stores
