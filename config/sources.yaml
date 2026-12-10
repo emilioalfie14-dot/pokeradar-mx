@@ -7,6 +7,7 @@ user_agent: "PokeRadarMX/0.1 (monitor personal de inventario; contacto: {contact
 # Lista blanca: ningún request sale hacia un dominio fuera de esta lista.
 allowed_domains:
   - walmart.com.mx
+  - mexplay.com
   - chedraui.com.mx
   - mixup.com
   - gameplanet.com
@@ -88,6 +89,9 @@ fastlane:
     gameplanet: 15
     walmart: 45                # antibot: más espaciado
     juguetron: 30
+    mexplay: 30
+    colecciona: 30
+    kantocards: 30
 
 stores:
   pokemon_news:
@@ -110,6 +114,16 @@ stores:
     interval_seconds: 300
     base_url: https://juguetibici.com
     # collection_handle: pokemon   # si la tienda tiene colección dedicada, ponla aquí (más rápido)
+
+  mexplay:
+    name: Mexplay
+    official_domain: mexplay.com
+    source_type: retailer
+    method: shopify
+    enabled: true
+    interval_seconds: 600
+    base_url: https://www.mexplay.com
+    collection_handle: pkm-sellado
 
   juguetron:
     name: Juguetron

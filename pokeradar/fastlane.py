@@ -47,6 +47,9 @@ DEFAULT_STORES = {          # segundos entre revisiones de cada producto vigilad
     "juguetron": 30,
     "chedraui": 90,
     "mixup": 90,
+    "mexplay": 30,
+    "colecciona": 30,
+    "kantocards": 30,
 }
 
 
@@ -127,6 +130,20 @@ def _title_from_html(html: str) -> str:
 
 def check_page(code: str, url: str, client: SafeClient, settings, log=print) -> Observation | None:
     """Lee UNA página de producto y devuelve su estado (o None si no se pudo leer)."""
+    url = url.split("#")[0]
+    if (settings.stores.get(code) or {}).get("method") == "shopify":
+        base = url.split("?")[0].rstrip("/")
+        try:
+            r = client.get(base + ".js")                 # endpoint público de Shopify: {"available": true/false}
+            if r.status_code == 200 and r.text.lstrip().startswith("{"):
+                p = r.json()
+                price = (p.get("price") or 0) / 100 or None
+                return Observation(store_code=code, external_id=str(p.get("id") or base), url=base,
+                                   title=p.get("title") or "", availability=AVAILABLE if p.get("available") else OUT_OF_STOCK,
+                                   price=price, seller=settings.stores[code].get("name"),
+                                   seller_type="reseller" if settings.stores[code].get("reseller") else "first_party")
+        except RobotsDisallowed:
+            pass
     r = client.get(url)
     if r.status_code in (404, 410):
         return Observation(store_code=code, external_id=url, url=url, title="", availability=OUT_OF_STOCK)
@@ -203,7 +220,7 @@ def discover(settings, client: SafeClient, wanted: list[Wanted], stores: list[st
             mon = REGISTRY[cfg["method"]](code, cfg, client, _Ctx(log))
             res = mon.run()
             for o in res.observations:
-                if o.seller_type not in ("first_party", "official_store"):
+                if o.seller_type not in ("first_party", "official_store", "reseller"):
                     continue
                 w = match_wanted(wanted, o.title)
                 if w and is_pokemon_tcg(o.title):
@@ -326,7 +343,9 @@ class FastLane:
         if not force and time.time() - self.state.get("last_discovery", 0) < self.discovery_every:
             return
         self.wanted = load_wanted()
-        stores = [c for c in self.intervals if c in self.s.stores and c != "walmart"]
+        # Walmart va por categoría; los revendedores (Colecciona, Kanto Cards) solo con los links que tú das
+        stores = [c for c in self.intervals if c in self.s.stores and c != "walmart"
+                  and not self.s.stores[c].get("reseller")]
         found = discover(self.s, self.client, self.wanted, stores, self.log)
         names = {w.id: w.name for w in self.wanted}
         new = []

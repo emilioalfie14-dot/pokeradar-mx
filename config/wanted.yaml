@@ -78,6 +78,8 @@ wanted:
     exclude: ["booster bundle", "bundle", "black bolt"]
     urls:
       - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-scarlet-violet-white-flare-elite-trainer-box-en-ingles-1-pieza/00019621411361
+      - https://colecciona.mx/products/pokemon-tcg-unova-white-flare-elite-trainer-box
+      - https://kantocards.com/products/elite-trainer-box-white-flare
 
   # --- agregados el 10-dic (capturas de Emilio) ---
   - id: etb-pitch-black
