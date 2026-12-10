@@ -234,6 +234,7 @@ FILTER_JS = r"""
   function apply(){
     var shown=0;
     $('.item').forEach(function(it){
+      if(it.classList.contains('ref')){it.classList.toggle('hide',st.s!=='all');return;}  // revendedores: siempre visibles
       var d=it.dataset, ok=true;
       if(st.v==='av') ok=d.avail==='av'||d.avail==='pre';
       else if(st.v==='new') ok=d.new==='1';
@@ -245,6 +246,7 @@ FILTER_JS = r"""
       it.classList.toggle('hide',!ok); if(ok) shown++;
     });
     $('.store').forEach(function(box){
+      if(box.classList.contains('refbox')){box.classList.toggle('hide',st.s!=='all');return;}
       var vis=box.querySelectorAll('.item:not(.hide)').length, any=box.querySelectorAll('.item').length;
       var cnt=box.querySelector('.count'); if(cnt&&cnt.dataset.fixed!=='1'){cnt.textContent=vis;cnt.classList.toggle('zero',!vis);}
       var filtering=st.v!=='av'||st.c!=='all'||st.q||st.s!=='all';
@@ -302,17 +304,79 @@ def _deals_section(conn, settings) -> str:
     head = (f'<h2>💎 Revendedores (solo referencia)</h2><div class="note">Vigilando: {esc(", ".join(resellers))}. '
             f'Aquí ves los que están cerca del retail (hasta {settings.raw.get("reseller_deal_margin_pct", 10)}% arriba). '
             f'Por Telegram solo te aviso si hay un descuento fuerte.</div>')
+    wanted_html = _wanted_resellers_section(conn, settings)
     if not deals:
-        return head + '<div class="store"><div class="empty">Ahorita ningún revendedor está cerca del precio retail.</div></div>'
+        return (head + '<div class="store refbox"><div class="empty">Ahorita ningún revendedor está cerca del precio retail.</div></div>'
+                + wanted_html)
     items = []
     for d in deals:
         img = f'<img src="{esc(d["image_url"])}" alt="" loading="lazy">' if d["image_url"] else '<div class="noimg">💎</div>'
         vs = f'{abs(d["pct"]):.0f}% {"abajo" if d["pct"] < 0 else "arriba"} del retail' if abs(d["pct"]) >= 1 else "= retail"
-        items.append(f'<a class="item deal" href="{esc(d["url"])}" target="_blank" rel="noopener">{img}<div class="info">'
+        items.append(f'<a class="item deal ref" href="{esc(d["url"])}" target="_blank" rel="noopener">{img}<div class="info">'
                      f'<div class="title">{esc(d["title"])}</div><div class="meta"><span class="price">{money(d["price"])}</span>'
                      f'<span class="chip deal">{esc(vs)}</span><span class="chip">{esc(d["store_name"])}</span>'
                      f'<span class="chip">retail {money(d["ref"])}</span></div></div><span class="go">›</span></a>')
-    return head + '<div class="store">' + "".join(items) + "</div>"
+    return head + '<div class="store refbox">' + "".join(items) + "</div>" + wanted_html
+
+
+def wanted_reseller_listings(conn, settings) -> list[tuple[str, list[dict]]]:
+    """Tus productos de LOS QUIERO (config/wanted.yaml) en revendedores, a cualquier precio: solo referencia."""
+    from .classify import is_asian_edition
+    from .fastlane import load_wanted, match_wanted
+    try:
+        wanted = load_wanted()
+    except Exception:
+        return []
+    defaults = settings.raw.get("retail_reference_mxn") or {}
+    rows = conn.execute("""
+        SELECT l.*, p.category, s.name store_name,
+          (SELECT MIN(x.price) FROM listings x WHERE x.product_id=l.product_id AND x.price IS NOT NULL
+             AND x.seller_type IN ('first_party','official_store')) ref_direct
+        FROM listings l JOIN products p ON p.id=l.product_id JOIN stores s ON s.id=l.store_id
+        WHERE l.seller_type='reseller' AND l.availability!='removed' AND l.price IS NOT NULL""").fetchall()
+    groups: dict[str, list[dict]] = {}
+    for r in rows:
+        if is_asian_edition(r["title"]):
+            continue
+        w = match_wanted(wanted, r["title"])
+        if not w:
+            continue
+        d = dict(r)
+        ref = r["ref_direct"] or defaults.get(r["category"])
+        d["ref"] = float(ref) if ref else None
+        groups.setdefault(w.id, []).append(d)
+    order = {w.id: (i, w.name) for i, w in enumerate(wanted)}
+    out = []
+    for wid in sorted(groups, key=lambda k: order[k][0]):
+        items = sorted(groups[wid], key=lambda d: (d["availability"] not in ("available", "preorder"), d["price"]))
+        out.append((order[wid][1], items))
+    return out
+
+
+def _wanted_resellers_section(conn, settings) -> str:
+    groups = wanted_reseller_listings(conn, settings)
+    head = ('<h2>🎯 LOS QUIERO en revendedores (referencia)</h2><div class="note">Precios de tus productos en '
+            'revendedores, aunque estén caros. No es venta directa.</div>')
+    if not groups:
+        return head + '<div class="store refbox"><div class="empty">Ningún revendedor tiene ahorita tus productos.</div></div>'
+    parts = [head]
+    for name, items in groups:
+        rows = []
+        for d in items:
+            img = f'<img src="{esc(d["image_url"])}" alt="" loading="lazy">' if d["image_url"] else '<div class="noimg">💎</div>'
+            hay = d["availability"] in ("available", "preorder")
+            estado = ("Preventa" if d["availability"] == "preorder" else "Disponible") if hay else "Agotado"
+            vs = ""
+            if d["ref"]:
+                pct = (d["price"] - d["ref"]) / d["ref"] * 100
+                vs = f'<span class="chip">{abs(pct):.0f}% {"abajo" if pct < 0 else "arriba"} del retail</span>' \
+                    if abs(pct) >= 1 else '<span class="chip">= retail</span>'
+            rows.append(f'<a class="item ref" href="{esc(d["url"])}" target="_blank" rel="noopener"{"" if hay else " style=opacity:.55"}>'
+                        f'{img}<div class="info"><div class="title">{esc(d["title"])}</div><div class="meta">'
+                        f'<span class="price">{money(d["price"])}</span><span class="chip">{esc(d["store_name"])}</span>'
+                        f'<span class="chip">{estado}</span>{vs}</div></div><span class="go">›</span></a>')
+        parts.append(f'<div class="store refbox"><div style="padding:12px 16px 4px;font-weight:700">{esc(name)}</div>{"".join(rows)}</div>')
+    return "".join(parts)
 
 
 def render_site(conn, settings) -> str:
@@ -438,6 +502,6 @@ def render_site(conn, settings) -> str:
         for a in al:
             link = f'\n<a href="{esc(a["url"])}" target="_blank" rel="noopener">Abrir producto ›</a>' if a["url"] else ""
             parts.append(f'<div class="alert">{esc(strip_tags(a["message"]))}{link}</div>')
-    parts.append('<footer>PokéRadar MX · solo detecta y avisa, nunca compra.<br>Revendedores no se muestran.</footer></main>')
+    parts.append('<footer>PokéRadar MX · solo detecta y avisa, nunca compra.<br>Revendedores: solo como referencia de precio.</footer></main>')
     parts.append(FILTER_JS + "</body></html>")
     return "".join(parts)

@@ -587,3 +587,22 @@ def test_shopify_force_mxn_sends_currency_cookie():
                                      "collection_handles": ["pkm-etb"], "force_mxn": True, "reseller": True}, Client(), Ctx())
     mon.run()
     assert "cart_currency=MXN" in seen["h"]["Cookie"]
+
+
+def test_wanted_items_in_resellers_always_show_as_reference(radar):
+    """LOS QUIERO en revendedores se ven en la página aunque estén caros, y el filtro no los esconde."""
+    from pokeradar import present
+    o = lambda store, ext, title, price, av=AVAILABLE: Observation(store, ext, f"https://{store}.test/products/{ext}", title,
+                                                                    av, price, seller_type="reseller")
+    radar.engine.process("colecciona", MonitorResult(observations=[
+        o("colecciona", "wf", "Pokémon TCG Unova White Flare Elite Trainer Box", 2499.0)]))
+    radar.engine.process("kantocards", MonitorResult(observations=[
+        o("kantocards", "wf", "Elite Trainer Box White Flare", 2199.0, OUT_OF_STOCK)]))
+    radar.engine.process("mexplay", MonitorResult(observations=[
+        o("mexplay", "wf", "Pokémon TCG White Flare Elite Trainer Box", 2350.0)]))
+    groups = dict(present.wanted_reseller_listings(radar.conn, radar.s))
+    wf = groups["White Flare — Elite Trainer Box"]
+    assert [d["store_code"] if "store_code" in d else d["store_name"] for d in wf] == ["Mexplay", "Colecciona", "Kanto Cards"]
+    html = present.render_site(radar.conn, radar.s)
+    sec = html[html.index("LOS QUIERO en revendedores"):]
+    assert "2,499" in sec and "2,199" in sec and "Agotado" in sec and 'class="item ref"' in sec
