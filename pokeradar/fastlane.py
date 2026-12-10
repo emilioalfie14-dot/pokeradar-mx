@@ -221,16 +221,16 @@ def ntfy(settings_topic: str | None, title: str, body: str, url: str | None, *, 
     """Push al iPhone (app ntfy) y, en un tema aparte, la orden para la compra asistida."""
     if not settings_topic:
         return
-    base = "https://ntfy.sh/"
     try:
-        headers = {"Title": title.encode("utf-8").decode("latin-1", "ignore") or "PokeRadar",
-                   "Priority": "urgent" if urgent else "default", "Tags": "rotating_light"}
+        msg = {"topic": settings_topic, "title": title, "message": body, "priority": 5 if urgent else 3,
+               "tags": ["rotating_light"]}
         if url:
-            headers["Click"] = url
-            headers["Actions"] = f"view, COMPRAR, {url}"
-        httpx.post(base + settings_topic, content=body.encode("utf-8"), headers=headers, timeout=15)
+            msg["click"] = url
+            msg["actions"] = [{"action": "view", "label": "COMPRAR", "url": url}]
+        httpx.post("https://ntfy.sh/", json=msg, timeout=15)
         if machine:
-            httpx.post(base + settings_topic + "-compra", content=json.dumps(machine).encode("utf-8"), timeout=15)
+            httpx.post("https://ntfy.sh/", json={"topic": settings_topic + "-compra", "message": json.dumps(machine)},
+                       timeout=15)
     except Exception as exc:
         log(f"[carril] ntfy falló: {exc}")
 
@@ -444,7 +444,7 @@ class FastLane:
     def fire(self, w: Wanted, obs: Observation, store_name: str, *, first_seen: bool, note: str | None) -> None:
         self.log(f"[carril] 🚨 {w.id} en {store_name}: {obs.availability} {obs.url}")
         self._tg(drop_html(w, obs, store_name, first_seen=first_seen, note=note), obs.url, level="drop")
-        precio = f" · ${money(obs.price)}" if obs.price else ""
+        precio = f" · {money(obs.price)}" if obs.price else ""
         ntfy(self.topic, f"LOS QUIERO: {w.name}", f"{store_name}{precio}\nToca para comprar.", obs.url,
              machine={"id": w.id, "name": w.name, "store": obs.store_code, "url": obs.url,
                       "availability": obs.availability, "price": obs.price, "ts": time.time()}, log=self.log)
