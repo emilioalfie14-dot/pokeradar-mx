@@ -1,4 +1,6 @@
-name: fastlane-test
+# Prueba manual del carril rápido: Actions → "carril-prueba" → Run workflow.
+# Muestra en qué tiendas encontró cada producto de config/wanted.yaml y su estado actual (no manda alertas).
+name: carril-prueba
 on: workflow_dispatch
 jobs:
   test:
@@ -9,5 +11,5 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
+      - run: python -m pytest -q
       - run: python -m pokeradar fastlane-once
-      - run: python -m pokeradar once chedraui mixup && python -c "import sqlite3;c=sqlite3.connect('data/pokeradar.db');[print(r) for r in c.execute('select s.code,l.title,l.availability,l.price,l.seller_type from listings l join stores s on s.id=l.store_id')]"

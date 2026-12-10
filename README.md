@@ -4,6 +4,19 @@ Radar personal de Pokémon TCG en México: lee los comunicados oficiales de The 
 descubrir lanzamientos, vigila tiendas oficiales para detectar restocks, preventas, publicaciones nuevas
 y bajas de precio, y te avisa por Telegram (iPhone/computadora) y correo. **No compra nada**: solo detecta y avisa.
 
+## 🎯 v2: carril rápido "LOS QUIERO" + compra asistida
+
+- **`config/wanted.yaml`**: tus productos más buscados. Se reconocen por nombre (inglés/español) en Walmart, Liverpool,
+  Gameplanet, Juguetron, Chedraui y Mixup. Para agregar uno, copia un bloque y edítalo (desde GitHub en el iPhone se puede).
+- **`python -m pokeradar fastlane`** (en el servidor 24/7): revisa esos productos cada 30–60 s, confirma el stock dos veces
+  y avisa con 🚨 en Telegram + push urgente por ntfy + compra asistida.
+  - Walmart bloquea sus páginas de producto a servidores; el carril lee su **categoría** (3 páginas) y solo cuenta
+    lo que vende Walmart directo.
+- **`python -m pokeradar comprador`** (en tu computadora): abre el producto en tu Chrome, lo agrega al carrito y te deja
+  en el pago. Nunca paga, nunca escribe tarjeta, no resuelve captchas, máximo 1 pieza.
+- Instalación: `deploy/oracle-init.sh` (servidor) y `deploy/instalar-comprador-mac.command` / `...-windows.bat` (compu).
+- Prueba sin servidor: Actions → **carril-prueba** → Run workflow.
+
 ## Qué revisa y cómo (v0.2)
 
 **Regla global:** solo cuenta lo vendido directamente por la tienda (o por la tienda oficial de la marca).
