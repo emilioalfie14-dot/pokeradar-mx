@@ -545,3 +545,23 @@ def test_comprador_only_official_stores():
     assert store_for("https://evil.example.com/?u=walmart.com.mx") is None
     assert store_for("http://www.walmart.com.mx/ip/x") is None
     assert NEVER_CLICK.search("Pagar ahora") and NEVER_CLICK.search("Realizar pedido")
+
+
+def test_fastlane_walmart_category_first_party_only(tmp_path, monkeypatch):
+    from pokeradar import fastlane
+    from pokeradar.settings import load_settings
+    s = load_settings(db_path=tmp_path / "x.db")
+    fl = fastlane.FastLane(s, log=lambda *_: None, state_path=tmp_path / "fl.json")
+    items = [
+        {"usItemId": "00019621412992", "name": "Cartas Pokémon TCG Team Rockets Moltres ex Ultra Premium en Inglés",
+         "canonicalUrl": "/ip/x/00019621412992", "sellerName": "Tienda Patito", "availabilityStatus": "IN_STOCK"},
+        {"usItemId": "00019621415884", "name": "Cartas Coleccionables Pokemon TCG 30th Celebration Booster Bundle 6 Pack",
+         "canonicalUrl": "/ip/y/00019621415884", "sellerName": "Walmart", "availabilityStatus": "IN_STOCK",
+         "priceInfo": {"currentPrice": {"price": 899}}},
+        {"usItemId": "1", "name": "Peluche Pikachu", "canonicalUrl": "/ip/z/1", "sellerName": "Walmart"},
+    ]
+    found = fl.walmart_find(items)
+    assert found["00019621412992"][1].availability == "out_of_stock"      # Marketplace: no cuenta
+    assert found["00019621415884"][0].id == "bb-30th"
+    assert found["00019621415884"][1].availability == "available" and found["00019621415884"][1].price == 899
+    assert "1" not in found

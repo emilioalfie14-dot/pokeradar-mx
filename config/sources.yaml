@@ -7,6 +7,8 @@ user_agent: "PokeRadarMX/0.1 (monitor personal de inventario; contacto: {contact
 # Lista blanca: ningún request sale hacia un dominio fuera de esta lista.
 allowed_domains:
   - walmart.com.mx
+  - chedraui.com.mx
+  - mixup.com
   - gameplanet.com
   - mercadolibre.com.mx
   - api.mercadolibre.com
@@ -80,6 +82,7 @@ fastlane:
   discovery_minutes: 20        # cada cuánto busca en qué páginas de cada tienda están tus productos
   confirm_seconds: 4           # re-confirma el stock a los 4 s antes de avisar (evita falsos positivos)
   realert_minutes: 30          # no repite la misma alerta antes de 30 min (salvo que se agote y vuelva)
+  walmart_pages: 3             # Walmart bloquea sus páginas de producto a servidores: se lee su categoría (3 páginas)
   stores:                      # segundos entre revisiones de cada producto
     liverpool: 30
     gameplanet: 30
@@ -117,6 +120,28 @@ stores:
     interval_seconds: 300
     base_url: https://www.juguetron.mx
     queries: [pokemon]           # su API solo acepta una palabra
+
+  chedraui:
+    name: Chedraui
+    official_domain: chedraui.com.mx
+    source_type: retailer
+    method: vtex                 # VTEX: API pública de catálogo (robots.txt no la prohíbe); vendedor "1" = Chedraui
+    enabled: true
+    interval_seconds: 600
+    base_url: https://www.chedraui.com.mx
+    queries: [pokemon]
+    max_results: 300
+
+  mixup:
+    name: Mixup
+    official_domain: mixup.com
+    source_type: retailer
+    method: vtex                 # VTEX; vendedor "1" = Mixup (Promotora Musical)
+    enabled: true
+    interval_seconds: 900
+    base_url: https://www.mixup.com
+    queries: [pokemon]
+    max_results: 300
 
   liverpool:
     name: Liverpool

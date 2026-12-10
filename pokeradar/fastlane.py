@@ -45,6 +45,8 @@ DEFAULT_STORES = {          # segundos entre revisiones de cada producto vigilad
     "gameplanet": 30,
     "walmart": 60,           # Walmart tiene antibot: más espaciado
     "juguetron": 60,
+    "chedraui": 90,
+    "mixup": 90,
 }
 
 
@@ -310,10 +312,13 @@ class FastLane:
         for w in self.wanted:
             for u in w.urls:
                 code = store_of(u, self.s)
-                if code:
+                if code and code != "walmart":          # Walmart se revisa por su página de categoría
                     out[u] = {"wanted": w.id, "store": code, "origin": "manual"}
         for u, info in self.state["urls"].items():
-            if info.get("origin") == "descubierto" and info.get("wanted") in ids and u not in out:
+            if not u.startswith("http"):
+                continue
+            if info.get("origin") == "descubierto" and info.get("wanted") in ids and u not in out \
+                    and info.get("store") != "walmart":
                 out[u] = info
         return out
 
@@ -321,7 +326,7 @@ class FastLane:
         if not force and time.time() - self.state.get("last_discovery", 0) < self.discovery_every:
             return
         self.wanted = load_wanted()
-        stores = [c for c in self.intervals if c in self.s.stores]
+        stores = [c for c in self.intervals if c in self.s.stores and c != "walmart"]
         found = discover(self.s, self.client, self.wanted, stores, self.log)
         names = {w.id: w.name for w in self.wanted}
         new = []
@@ -349,35 +354,91 @@ class FastLane:
 
     def check_store(self, code: str, urls: dict[str, dict]) -> None:
         names = {w.id: w for w in self.wanted}
-        store_name = self.s.stores.get(code, {}).get("name", code).split(" —")[0]
-        note = self.s.stores.get(code, {}).get("alert_note")
         for u, info in urls.items():
             w = names.get(info["wanted"])
             if not w:
                 continue
             obs = self._check(code, u)
-            if obs is None:
+            if obs is not None:
+                self.evaluate(code, u, info, w, obs, lambda: self._check(code, u))
+        self._save()
+
+    def evaluate(self, code: str, key: str, info: dict, w: Wanted, obs: Observation, recheck) -> None:
+        """Compara con el estado anterior; si pasó a comprable, re-confirma y dispara la alerta."""
+        store_name = self.s.stores.get(code, {}).get("name", code).split(" —")[0]
+        note = self.s.stores.get(code, {}).get("alert_note")
+        st = self.state["urls"].setdefault(key, {**info})
+        prev = st.get("availability")
+        first_seen = prev is None
+        st.update({"availability": obs.availability, "price": obs.price, "title": obs.title or st.get("title"),
+                   "last_check": time.time(), "wanted": w.id, "store": code,
+                   "origin": info.get("origin", st.get("origin"))})
+        buyable_now = obs.availability in BUYABLE
+        was_buyable = prev in BUYABLE
+        recently = time.time() - st.get("last_alert", 0) < self.realert_minutes * 60
+        if buyable_now and (not was_buyable or first_seen) and not recently:
+            time.sleep(self.confirm_after)                       # doble confirmación
+            again = recheck()
+            if not again or again.availability not in BUYABLE:
+                self.log(f"[carril] {code} {w.id}: parpadeo de stock descartado")
+                st["availability"] = again.availability if again else prev
+                return
+            st["last_alert"] = time.time()
+            self.fire(w, again, store_name, first_seen=first_seen, note=note)
+        elif prev != obs.availability:
+            self.log(f"[carril] {code} {w.id}: {STATUS_ES.get(prev, prev)} → {STATUS_ES.get(obs.availability)}")
+
+    # ---------------- Walmart: su página de producto bloquea servidores, la de categoría no
+    def walmart_items(self, pages: list[str]) -> list[dict]:
+        from .monitors.walmart import items_from_next_data
+        out = []
+        for u in pages:
+            r = self.client.get(u)
+            if r.status_code == 200:
+                out += items_from_next_data(r.text)
+        return out
+
+    def walmart_find(self, items: list[dict]) -> dict[str, tuple[Wanted, Observation]]:
+        """{usItemId: (wanted, observación)} para los productos LOS QUIERO que aparecen en la categoría.
+        Si Walmart no lo vende directo (solo Marketplace), cuenta como agotado para ti."""
+        from .monitors.walmart import obs_from_item
+        ids = {}
+        for w in self.wanted:
+            for u in w.urls:
+                m = re.search(r"walmart\.com\.mx/ip/[^/]+/(\d{8,})", u)
+                if m:
+                    ids[m.group(1)] = w
+        found = {}
+        for it in items:
+            iid = str(it.get("usItemId") or it.get("id") or "")
+            name = it.get("name") or it.get("productName") or ""
+            w = ids.get(iid) or match_wanted(self.wanted, name)
+            if not w or not is_pokemon_tcg(name):
                 continue
-            st = self.state["urls"].setdefault(u, {**info})
-            prev = st.get("availability")
-            first_seen = prev is None
-            st.update({"availability": obs.availability, "price": obs.price, "title": obs.title or st.get("title"),
-                       "last_check": time.time(), "wanted": info["wanted"], "store": code,
-                       "origin": info.get("origin", st.get("origin"))})
-            buyable_now = obs.availability in BUYABLE
-            was_buyable = prev in BUYABLE
-            recently = time.time() - st.get("last_alert", 0) < self.realert_minutes * 60
-            if buyable_now and (not was_buyable or first_seen) and not recently:
-                time.sleep(self.confirm_after)                   # doble confirmación
-                again = self._check(code, u)
-                if not again or again.availability not in BUYABLE:
-                    self.log(f"[carril] {code} {w.id}: parpadeo de stock descartado")
-                    st["availability"] = again.availability if again else prev
-                    continue
-                st["last_alert"] = time.time()
-                self.fire(w, again, store_name, first_seen=first_seen, note=note)
-            elif prev != obs.availability:
-                self.log(f"[carril] {code} {w.id}: {STATUS_ES.get(prev, prev)} → {STATUS_ES.get(obs.availability)}")
+            obs, why = obs_from_item("walmart", it)
+            if obs is None:
+                from .monitors.walmart import BASE
+                from urllib.parse import urljoin
+                obs = Observation(store_code="walmart", external_id=iid, title=name, availability=OUT_OF_STOCK,
+                                  url=urljoin(BASE, it.get("canonicalUrl") or ""), seller="Marketplace",
+                                  seller_type="marketplace_seller")
+            found[iid or obs.url] = (w, obs)
+        return found
+
+    def check_walmart(self) -> None:
+        cfg = self.s.stores.get("walmart") or {}
+        base_urls = cfg.get("category_urls") or []
+        n = int((self.s.raw.get("fastlane") or {}).get("walmart_pages", 3))
+        pages = [b + ("" if i == 1 else f"?page={i}") for b in base_urls for i in range(1, n + 1)]
+        found = self.walmart_find(self.walmart_items(pages))
+        for iid, (w, obs) in found.items():
+            key = f"walmart:{iid}"
+            info = {"wanted": w.id, "store": "walmart", "origin": "categoria", "url": obs.url}
+
+            def recheck(iid=iid):
+                again = self.walmart_find(self.walmart_items(pages[:1] + [p for p in pages[1:]]))
+                return again.get(iid, (None, None))[1]
+            self.evaluate("walmart", key, info, w, obs, recheck)
         self._save()
 
     def fire(self, w: Wanted, obs: Observation, store_name: str, *, first_seen: bool, note: str | None) -> None:
@@ -394,6 +455,9 @@ class FastLane:
         by = {}
         for u, info in self.urls().items():
             by.setdefault(info["wanted"], set()).add(self.s.stores[info["store"]]["name"].split(" —")[0])
+        if (self.s.stores.get("walmart") or {}).get("enabled"):
+            for w in self.wanted:
+                by.setdefault(w.id, set()).add("Walmart")
         lines = ["🎯 <b>Carril rápido ENCENDIDO</b>",
                  "Reviso tus productos LOS QUIERO cada 30–60 s, las 24 horas.", ""]
         for w in self.wanted:
@@ -410,12 +474,17 @@ class FastLane:
         by_store: dict[str, dict] = {}
         for u, info in urls.items():
             by_store.setdefault(info["store"], {})[u] = info
+        if "walmart" in self.intervals and (self.s.stores.get("walmart") or {}).get("enabled"):
+            by_store["walmart"] = {}
         now = time.time()
         for code, us in by_store.items():
             if code not in self.intervals or now < self.backoff.get(code, 0) or now < self.next_due.get(code, 0):
                 continue
             try:
-                self.check_store(code, us)
+                if code == "walmart":
+                    self.check_walmart()
+                else:
+                    self.check_store(code, us)
                 if self.fails.get(code):
                     self._tg(f"✅ {esc(self.s.stores[code]['name'].split(' —')[0])} volvió a responder; sigo vigilando.")
                 self.fails[code] = 0
@@ -452,6 +521,16 @@ class FastLane:
         for u, info in urls.items():
             by_store.setdefault(info["store"], {})[u] = info
         rows = []
+        if (self.s.stores.get("walmart") or {}).get("enabled"):
+            cfg = self.s.stores["walmart"]
+            n = int((self.s.raw.get("fastlane") or {}).get("walmart_pages", 3))
+            pages = [b + ("" if i == 1 else f"?page={i}") for b in cfg.get("category_urls", []) for i in range(1, n + 1)]
+            try:
+                for iid, (w, obs) in self.walmart_find(self.walmart_items(pages)).items():
+                    rows.append({"store": "walmart", "wanted": w.id, "url": obs.url, "availability": obs.availability,
+                                 "price": obs.price, "title": obs.title, "seller_type": obs.seller_type})
+            except Exception as exc:
+                rows.append({"store": "walmart", "error": f"{type(exc).__name__}: {exc}"})
         for code, us in by_store.items():
             for u, info in us.items():
                 try:
