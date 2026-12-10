@@ -1,0 +1,80 @@
+# 🎯 LOS QUIERO — productos con carril rápido (revisión cada 30–60 s) y compra asistida.
+#
+# Cada producto se reconoce en CUALQUIER tienda por su nombre (inglés o español):
+#   all:     grupos de palabras; el nombre debe contener AL MENOS UNA palabra de CADA grupo
+#   exclude: si el nombre contiene alguna de estas, NO es este producto
+#   urls:    links exactos (opcional). Los de las demás tiendas los encuentra el radar solo.
+#
+# Para agregar uno nuevo copia un bloque y cambia los datos. El radar lo toma en su siguiente vuelta.
+
+wanted:
+  - id: etb-30th
+    name: 30th Celebration — Elite Trainer Box
+    all:
+      - ["30th", "30 aniversario", "30 anos", "celebration", "celebracion"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle", "blister", "sobre individual"]
+    urls:
+      - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-30th-celebration-elite-trainer-box-en-ingles/00019621415880
+
+  - id: bb-30th
+    name: 30th Celebration — Booster Bundle (6 sobres)
+    all:
+      - ["30th", "30 aniversario", "30 anos", "celebration", "celebracion"]
+      - ["booster bundle", "bundle", "6 pack", "6 sobres", "lote de sobres", "paquete de sobres"]
+    exclude: ["elite", "etb", "entrenador"]
+    urls:
+      - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-30th-celebration-booster-bundle-6-pack-en-ingles/00019621415884
+
+  - id: etb-prismatic
+    name: Prismatic Evolutions — Elite Trainer Box
+    all:
+      - ["prismatic", "prismaticas", "prismatica"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle", "mini tin", "surprise box"]
+    urls:
+      - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-scarlet-violet-prismatic-evolutions-elite-trainer-box-en-ingles-1-pieza/00019621410513
+
+  - id: bb-151
+    name: 151 — Booster Bundle (6 sobres)
+    all:
+      - ["151"]
+      - ["booster bundle", "bundle", "6 pack", "6 sobres", "lote de sobres", "paquete de sobres"]
+    exclude: ["elite", "etb", "entrenador", "ultra premium", "mini tin", "lata", "blister"]
+    urls:
+      - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-scarlet-violet-151-collection-booster-bundle-6-pack-en-ingles-1-pieza/00082065085321
+
+  - id: upc-mega-charizard-x
+    name: Mega Charizard X ex — Ultra Premium Collection
+    all:
+      - ["charizard x", "mega charizard"]
+      - ["ultra premium", "upc"]
+    exclude: ["moltres"]
+    urls:
+      - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-mega-charizard-x-ex-ultra-premium-collection-en-ingles/00019621413068
+
+  - id: upc-moltres
+    name: Team Rocket's Moltres ex — Ultra Premium Collection
+    all:
+      - ["moltres"]
+      - ["ultra premium", "upc"]
+    urls:
+      - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-team-rockets-moltres-ex-ultra-premium-collection-en-ingles/00019621412992
+
+  - id: etb-destined-rivals
+    name: Destined Rivals — Elite Trainer Box
+    all:
+      - ["destined rivals", "rivales predestinados", "rivales destinados"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle"]
+    urls:
+      - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-scarlet-violet-destined-rivals-elite-trainer-box-en-ingles-1-pieza/00019621411152
+
+  - id: etb-white-flare
+    name: White Flare — Elite Trainer Box
+    all:
+      - ["white flare", "llama blanca", "fuego blanco"]
+      - ["elite trainer", "etb", "entrenador elite", "caja de entrenador", "elite"]
+    exclude: ["booster bundle", "bundle", "black bolt"]
+    urls:
+      - https://www.walmart.com.mx/ip/cartas-coleccionables-pokemon-tcg-scarlet-violet-white-flare-elite-trainer-box-en-ingles-1-pieza/00019621411361

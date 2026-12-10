@@ -488,3 +488,60 @@ def test_gameplanet_registered(radar):
     html = present.alert_html("RESTOCK", title="X", store="Gameplanet", price=999, category="elite_trainer_box",
                               priority="P2", seller=None, direct=True, note=radar.s.stores["gameplanet"]["alert_note"])
     assert "Recoger en sucursal" in html
+
+
+# ----------------------------------------------------------------------------- carril rápido
+def test_wanted_matching_es_en():
+    from pokeradar.fastlane import load_wanted, match_wanted
+    W = load_wanted()
+    ok = {
+        "POKEMON TCG 30TH CELEBRATION ELITE TRAINER BOX INGLES": "etb-30th",
+        "Pokémon JCC Evoluciones Prismáticas Caja de Entrenador Élite": "etb-prismatic",
+        "pokemon-tcg-scarlet-and-violet-8-5-prismatic-evolutions-elite-trainer-box-ingles-0196214105400": "etb-prismatic",
+        "Pokémon TCG Escarlata y Púrpura 151 Lote de Sobres": "bb-151",
+        "Team Rocket Moltres ex Ultra-Premium Collection": "upc-moltres",
+        "Pokémon TCG Rivales Predestinados Caja de Entrenador Élite": "etb-destined-rivals",
+    }
+    for title, wid in ok.items():
+        assert (match_wanted(W, title) or type("x", (), {"id": None})).id == wid, title
+    for title in ["prismatic-evolutions-mini-tins-espanol", "POKEMON TCG 151 ELITE TRAINER BOX",
+                  "pokemon-tcg-black-bolt-elite-trainer-box", "Pokemon 30th celebration mini tin",
+                  "Charizard ex Super Premium Collection"]:
+        assert match_wanted(W, title) is None, title
+
+
+def test_fastlane_alerts_only_after_double_confirmation(tmp_path, monkeypatch):
+    from pokeradar import fastlane
+    from pokeradar.models import Observation
+    from pokeradar.settings import load_settings
+    s = load_settings(db_path=tmp_path / "x.db")
+    monkeypatch.setattr(fastlane, "discover", lambda *a, **k: {})
+    fl = fastlane.FastLane(s, log=lambda *_: None, state_path=tmp_path / "fl.json")
+    fl.confirm_after = 0
+    url = fl.wanted[0].urls[0]
+    seq = []
+    monkeypatch.setattr(fastlane, "check_page", lambda code, u, *a, **k: Observation(
+        store_code=code, external_id=u, url=u, title="T", availability=seq.pop(0), price=1999.0))
+    fired = []
+    monkeypatch.setattr(fl, "fire", lambda w, obs, *a, **k: fired.append((w.id, obs.availability)))
+    urls = {url: {"wanted": fl.wanted[0].id, "store": "walmart"}}
+    seq[:] = ["out_of_stock"]
+    fl.check_store("walmart", urls)                     # primera vez agotado: nada
+    seq[:] = ["available", "out_of_stock"]
+    fl.check_store("walmart", urls)                     # parpadeo: no se confirma, no avisa
+    assert fired == []
+    seq[:] = ["available", "available"]
+    fl.check_store("walmart", urls)                     # confirmado 2 veces: avisa
+    assert fired == [(fl.wanted[0].id, "available")]
+    seq[:] = ["available"]
+    fl.check_store("walmart", urls)                     # sigue disponible: no repite
+    assert len(fired) == 1
+
+
+def test_comprador_only_official_stores():
+    from pokeradar.comprador import NEVER_CLICK, store_for
+    assert store_for("https://www.liverpool.com.mx/tienda/pdp/x/123")["name"] == "Liverpool"
+    assert store_for("https://gameplanet.com/products/x")["name"] == "Gameplanet"
+    assert store_for("https://evil.example.com/?u=walmart.com.mx") is None
+    assert store_for("http://www.walmart.com.mx/ip/x") is None
+    assert NEVER_CLICK.search("Pagar ahora") and NEVER_CLICK.search("Realizar pedido")

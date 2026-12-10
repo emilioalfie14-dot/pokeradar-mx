@@ -75,6 +75,17 @@ engine:
   # P2 (ETB, colecciones premium). Sobres sueltos y blisters (P3) no generan alerta.
   alert_min_priority: P2
 
+# 🎯 Carril rápido (python -m pokeradar fastlane): productos de config/wanted.yaml, 24/7 en el servidor.
+fastlane:
+  discovery_minutes: 20        # cada cuánto busca en qué páginas de cada tienda están tus productos
+  confirm_seconds: 4           # re-confirma el stock a los 4 s antes de avisar (evita falsos positivos)
+  realert_minutes: 30          # no repite la misma alerta antes de 30 min (salvo que se agote y vuelva)
+  stores:                      # segundos entre revisiones de cada producto
+    liverpool: 30
+    gameplanet: 30
+    walmart: 60                # antibot: más espaciado
+    juguetron: 60
+
 stores:
   pokemon_news:
     name: The Pokémon Company — Press (es-MX / en)

@@ -5,6 +5,9 @@
   python -m pokeradar site [carpeta]  # genera la página de estado (index.html)
   python -m pokeradar once           # una sola pasada de todas las tiendas habilitadas
   python -m pokeradar once juguetibici pokemon_news
+  python -m pokeradar fastlane       # 🎯 carril rápido 24/7 para los productos de config/wanted.yaml
+  python -m pokeradar fastlane-once  # una pasada del carril rápido (prueba): dónde está cada producto y su estado
+  python -m pokeradar comprador      # 🖥️ compra asistida en TU computadora (abre tu Chrome al haber stock)
   python -m pokeradar web            # dashboard en http://localhost:8000
   python -m pokeradar watch URL      # vigilar una URL de producto (tienda detectada por dominio)
   python -m pokeradar target "texto del producto" 900   # precio objetivo
@@ -45,6 +48,19 @@ def main(argv: list[str]) -> int:
         import uvicorn
         uvicorn.run("pokeradar.web.app:app", host="0.0.0.0", port=int(args[0]) if args else 8000)
         return 0
+
+    if cmd in ("fastlane", "fastlane-once"):
+        from .fastlane import FastLane
+        fl = FastLane(s)
+        if cmd == "fastlane":
+            fl.run_forever()
+        else:
+            for r in fl.once():
+                print(r)
+        return 0
+    if cmd == "comprador":
+        from .comprador import main as comprador_main
+        return comprador_main(args)
 
     radar = Radar(s)
     if cmd == "run":
