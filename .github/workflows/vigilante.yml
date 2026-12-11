@@ -1,0 +1,29 @@
+# Vigilante: cada 15 min revisa que el radar esté corriendo. Si no hay ninguna corrida activa o en cola
+# y la última terminó hace más de 15 min, lo vuelve a arrancar. Si el radar va bien, no hace nada
+# (así no genera corridas canceladas).
+name: vigilante
+on:
+  schedule:
+    - cron: "4,19,34,49 * * * *"
+  workflow_dispatch: {}
+permissions:
+  actions: write
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R="$GITHUB_REPOSITORY"
+          active=$(gh api "repos/$R/actions/workflows/radar.yml/runs?per_page=20" \
+            -q '[.workflow_runs[] | select(.status=="in_progress" or .status=="pending" or .status=="waiting" or (.status=="queued" and ((now - (.created_at|fromdate)) < 1200)))] | length')
+          last=$(gh api "repos/$R/actions/workflows/radar.yml/runs?per_page=1&status=completed" -q '.workflow_runs[0].updated_at // "1970-01-01T00:00:00Z"')
+          age=$(( $(date +%s) - $(date -d "$last" +%s) ))
+          echo "activas=$active  última terminó hace ${age}s"
+          if [ "$active" = "0" ] && [ "$age" -gt 900 ]; then
+            echo "El radar estaba detenido: lo reinicio."
+            gh workflow run radar.yml -R "$R" --ref main
+          fi

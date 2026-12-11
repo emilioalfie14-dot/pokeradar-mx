@@ -1,12 +1,10 @@
 # PokéRadar MX corriendo solo en GitHub, sin tu computadora.
-# Cada corrida lanza la siguiente al EMPEZAR (queda en cola y arranca en cuanto ésta termina):
-# cadena continua sin pausas, una vuelta cada ~5 min. El cron de abajo es solo respaldo por si la cadena se corta.
+# Cada corrida revisa sin parar ~9 min (cada tienda en cuanto le toca; alertas al momento),
+# publica la página y lanza la siguiente. Si la cadena se corta, el workflow "vigilante" la reinicia.
 # Los tokens van en Settings > Secrets and variables > Actions (nunca en el código).
 # La base de datos se guarda en la caché de Actions (no en git), así tus tokens nunca quedan públicos.
 name: pokeradar
 on:
-  schedule:
-    - cron: "7,37 * * * *"     # respaldo: reinicia la cadena si se detuvo
   workflow_dispatch:
     inputs:
       ml_code:
@@ -29,26 +27,6 @@ jobs:
       name: github-pages
     steps:
       - uses: actions/checkout@v4
-      - name: Programar la siguiente revisión (arranca al terminar ésta)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Si ya hay otra corrida en cola (reciente), no duplicar la cadena.
-          # Se ignoran las que llevan 20+ min "en cola": son corridas atoradas de GitHub
-          # que nunca arrancan y, si se contaran, detendrían el radar.
-          cutoff=$(date -u -d '20 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
-          # GitHub a veces responde 5xx un momento: se reintenta hasta 6 veces para no cortar la cadena.
-          for i in 1 2 3 4 5 6; do
-            queued=$(gh run list -R "$GITHUB_REPOSITORY" -w pokeradar -s queued -L 20 --json createdAt \
-              -q "[.[] | select(.createdAt > \"$cutoff\")] | length") && break
-            queued=""; sleep 20
-          done
-          [ "$queued" != "0" ] && [ -n "$queued" ] && exit 0
-          for i in 1 2 3 4 5 6; do
-            gh workflow run pokeradar -R "$GITHUB_REPOSITORY" --ref main && exit 0
-            sleep 20
-          done
-          echo 'No se pudo programar la siguiente; el respaldo cada 30 min la reinicia.'
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
@@ -74,7 +52,14 @@ jobs:
           ML_AUTH_CODE: ${{ inputs.ml_code }}
           ML_STORE_URL: ${{ inputs.ml_store_url }}
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
-        run: python -m pokeradar tick
+        run: |
+          # Revisa sin parar durante ~9 min: cada tienda entra en cuanto le toca (Liverpool, Gameplanet,
+          # Juguetron cada 5 min; Walmart cada 10…). Las alertas salen al momento; la página se publica al final.
+          end=$((SECONDS + 540))
+          while [ $SECONDS -lt $end ]; do
+            python -m pokeradar tick || echo "tick con error; se reintenta"
+            sleep 20
+          done
       - name: Guardar base de datos
         if: always()
         uses: actions/cache/save@v4
@@ -99,3 +84,16 @@ jobs:
         if: always() && steps.deploy.outcome == 'failure'
         continue-on-error: true
         uses: actions/deploy-pages@v4
+      - name: Programar la siguiente revisión
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Siempre se lanza la siguiente (sin revisar la cola: eso fue lo que apagó la cadena el 11-dic).
+          # Si llegara a haber dos, GitHub deja solo una pendiente en el grupo "pokeradar" y cancela la otra.
+          for i in 1 2 3 4 5 6; do
+            gh workflow run pokeradar -R "$GITHUB_REPOSITORY" --ref main && exit 0
+            sleep 20
+          done
+          echo 'No se pudo programar la siguiente; el respaldo la reinicia.'
+          exit 1
