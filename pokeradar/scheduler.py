@@ -73,6 +73,9 @@ class Radar:
         self._reclassify()
         self.ctx = Context(self.conn, settings, self.engine, log)
         self.client = SafeClient(settings.user_agent, settings.allowed_domains, transport=transport)
+        for cfg in settings.stores.values():
+            if cfg.get("min_interval_seconds") and cfg.get("official_domain"):
+                self.client.host_interval[cfg["official_domain"].removeprefix("www.")] = float(cfg["min_interval_seconds"])
         self.backoff: dict[str, float] = {}
 
     def _reclassify(self) -> None:

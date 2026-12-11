@@ -1,6 +1,6 @@
 # PokéRadar MX corriendo solo en GitHub, sin tu computadora.
-# Cada corrida revisa las tiendas, publica la página y, al final, espera ~7 min y lanza la siguiente
-# (cadena continua ≈ cada 9-10 min). El cron de abajo es solo respaldo por si la cadena se corta.
+# Cada corrida lanza la siguiente al EMPEZAR (queda en cola y arranca en cuanto ésta termina):
+# cadena continua sin pausas, una vuelta cada ~5 min. El cron de abajo es solo respaldo por si la cadena se corta.
 # Los tokens van en Settings > Secrets and variables > Actions (nunca en el código).
 # La base de datos se guarda en la caché de Actions (no en git), así tus tokens nunca quedan públicos.
 name: pokeradar
@@ -29,6 +29,26 @@ jobs:
       name: github-pages
     steps:
       - uses: actions/checkout@v4
+      - name: Programar la siguiente revisión (arranca al terminar ésta)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Si ya hay otra corrida en cola (reciente), no duplicar la cadena.
+          # Se ignoran las que llevan 20+ min "en cola": son corridas atoradas de GitHub
+          # que nunca arrancan y, si se contaran, detendrían el radar.
+          cutoff=$(date -u -d '20 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+          # GitHub a veces responde 5xx un momento: se reintenta hasta 6 veces para no cortar la cadena.
+          for i in 1 2 3 4 5 6; do
+            queued=$(gh run list -R "$GITHUB_REPOSITORY" -w pokeradar -s queued -L 20 --json createdAt \
+              -q "[.[] | select(.createdAt > \"$cutoff\")] | length") && break
+            queued=""; sleep 20
+          done
+          [ "$queued" != "0" ] && [ -n "$queued" ] && exit 0
+          for i in 1 2 3 4 5 6; do
+            gh workflow run pokeradar -R "$GITHUB_REPOSITORY" --ref main && exit 0
+            sleep 20
+          done
+          echo 'No se pudo programar la siguiente; el respaldo cada 30 min la reinicia.'
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
@@ -79,25 +99,3 @@ jobs:
         if: always() && steps.deploy.outcome == 'failure'
         continue-on-error: true
         uses: actions/deploy-pages@v4
-      - name: Programar la siguiente revisión (~10 min)
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sleep 420
-          # Si ya hay otra corrida en cola (reciente), no duplicar la cadena.
-          # Se ignoran las que llevan 20+ min "en cola": son corridas atoradas de GitHub
-          # que nunca arrancan y, si se contaran, detendrían el radar.
-          cutoff=$(date -u -d '20 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
-          # GitHub a veces responde 5xx un momento: se reintenta hasta 6 veces para no cortar la cadena.
-          for i in 1 2 3 4 5 6; do
-            queued=$(gh run list -R "$GITHUB_REPOSITORY" -w pokeradar -s queued -L 20 --json createdAt \
-              -q "[.[] | select(.createdAt > \"$cutoff\")] | length") && break
-            queued=""; sleep 20
-          done
-          [ "$queued" != "0" ] && [ -n "$queued" ] && exit 0
-          for i in 1 2 3 4 5 6; do
-            gh workflow run pokeradar -R "$GITHUB_REPOSITORY" --ref main && exit 0
-            sleep 20
-          done
-          exit 1

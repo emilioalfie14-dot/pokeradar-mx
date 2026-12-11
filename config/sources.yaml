@@ -185,6 +185,7 @@ stores:
     interval_seconds: 300        # cada 5 min (lo más rápido que permite GitHub Actions); en servidor 24/7 bajar a 60
     sitemap_interval_hours: 1    # busca productos/preventas nuevas cada hora
     max_urls_per_run: 200
+    min_interval_seconds: 1.0    # 1 página por segundo (antes 2 s): la vuelta completa baja de ~7 a ~3.5 min
     sitemaps:
       - https://gameplanet.com/sitemap.xml
     url_must_contain: ["pokemon"]

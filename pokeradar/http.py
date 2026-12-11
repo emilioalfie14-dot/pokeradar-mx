@@ -50,6 +50,7 @@ class SafeClient:
         )
         self._robots: dict[str, RobotFileParser | None] = {}
         self._last: dict[str, float] = {}
+        self.host_interval: dict[str, float] = {}   # pausa propia por dominio (ej. gameplanet.com)
         self._lock = threading.Lock()
 
     # ---------- robots ----------
@@ -80,16 +81,19 @@ class SafeClient:
     def _wait_turn(self, url: str) -> None:
         host = urlparse(url).hostname
         rp = self._robots_for(url)
-        delay = self.min_interval
+        base = (host or "").removeprefix("www.")
+        delay = self.host_interval.get(base, self.min_interval)
         if rp is not None:
             cd = rp.crawl_delay(self.ua) or rp.crawl_delay("*")
             if cd:
-                delay = max(delay, float(cd))
+                delay = max(delay, float(cd))      # el crawl-delay de robots.txt siempre se respeta
+        # Se reserva el turno con el candado y se duerme FUERA de él: así una tienda lenta no frena a las demás.
         with self._lock:
-            wait = self._last.get(host, 0) + delay - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            self._last[host] = time.monotonic()
+            now = time.monotonic()
+            slot = max(now, self._last.get(host, 0) + delay)
+            self._last[host] = slot
+        if slot > now:
+            time.sleep(slot - now)
 
     # ---------- request ----------
     def get(self, url: str, *, check_robots: bool = True, headers: dict | None = None,
