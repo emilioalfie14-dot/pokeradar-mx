@@ -630,3 +630,31 @@ def test_gameplanet_overpriced_is_reference_only_and_resellers_show_as_stores(ra
     assert "ASCENDED HEROES ELITE" not in main and "PERFECT ORDER ELITE TRAINER BOX INGLES" in main
     assert 'data-s="mexplay"' in html and 'class="store refbox" data-store="mexplay"' in html
     assert "mixup" not in radar.s.stores
+
+
+def test_fastlane_vtex_uses_catalog_stock_not_page(monkeypatch):
+    """Chedraui/Juguetron: el carril rápido usa el inventario del catálogo VTEX (la página puede decir InStock agotado)."""
+    from pokeradar import fastlane
+    from pokeradar.settings import load_settings
+    s = load_settings()
+    prod = lambda qty, seller="1": [{"productId": "9", "productName": "Pokémon TCG Elite Trainer Box White Flare",
+        "brand": "Pokémon", "link": "https://www.chedraui.com.mx/etb-white-flare/p",
+        "items": [{"itemId": "1", "sellers": [{"sellerId": seller, "sellerDefault": True,
+                   "commertialOffer": {"AvailableQuantity": qty, "IsAvailable": qty > 0, "Price": 1199.0}}]}]}]
+    state = {"body": prod(0)}
+
+    def handler(req):
+        if req.url.path.endswith("robots.txt"):
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        assert "/api/catalog_system/pub/products/search/etb-white-flare/p" in str(req.url)
+        return httpx.Response(200, json=state["body"])
+    c = SafeClient("UA", ["chedraui.com.mx"], min_interval=0, transport=httpx.MockTransport(handler))
+    url = "https://www.chedraui.com.mx/etb-white-flare/p"
+    assert fastlane.check_page("chedraui", url, c, s).availability == OUT_OF_STOCK
+    state["body"] = prod(5)
+    o = fastlane.check_page("chedraui", url, c, s)
+    assert o.availability == AVAILABLE and o.price == 1199.0 and o.url == url
+    state["body"] = prod(5, seller="otro")
+    assert fastlane.check_page("chedraui", url, c, s).availability == OUT_OF_STOCK
+    state["body"] = []
+    assert fastlane.check_page("chedraui", url, c, s).availability == OUT_OF_STOCK

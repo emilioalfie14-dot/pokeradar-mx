@@ -140,6 +140,10 @@ def check_page(code: str, url: str, client: SafeClient, settings, log=print) -> 
                                    seller_type="reseller" if settings.stores[code].get("reseller") else "first_party")
         except RobotsDisallowed:
             pass
+    if (settings.stores.get(code) or {}).get("method") == "vtex":
+        # Chedraui / Juguetron (VTEX): la página puede decir "InStock" aunque esté agotado; el catálogo
+        # oficial da el inventario real del vendedor (el mismo dato que usa la revisión normal).
+        return _check_vtex(code, url, client, settings, log)
     r = client.get(url)
     if r.status_code in (404, 410):
         return Observation(store_code=code, external_id=url, url=url, title="", availability=OUT_OF_STOCK)
@@ -191,6 +195,31 @@ def check_page(code: str, url: str, client: SafeClient, settings, log=print) -> 
                            seller=settings.stores.get(code, {}).get("name"), seller_type="first_party")
     return Observation(store_code=code, external_id=url, url=url, title=_title_from_html(html),
                        availability=text_availability(html))
+
+
+def _check_vtex(code: str, url: str, client: SafeClient, settings, log=print) -> Observation | None:
+    from urllib.parse import urlparse
+    from .monitors.retailers import VtexMonitor
+    cfg = settings.stores[code]
+    base = cfg.get("base_url", "").rstrip("/") or f"https://{urlparse(url).hostname}"
+    m = re.search(r"/([^/?#]+)/p/?(?:[?#]|$)", url)
+    if not m:
+        return None
+    r = client.get(f"{base}/api/catalog_system/pub/products/search/{m.group(1)}/p")
+    if r.status_code != 200:
+        return None
+    prods = r.json() or []
+    if not prods:                                  # ya no existe en el catálogo
+        return Observation(store_code=code, external_id=url, url=url, title="", availability=OUT_OF_STOCK)
+    obs = VtexMonitor(code, cfg, client, _Ctx(log)).parse_product(prods[0], base, set())
+    if not obs:
+        return None
+    best = next((o for o in obs if o.seller_type == "first_party" and o.availability == AVAILABLE), None)
+    o = best or next((o for o in obs if o.seller_type == "first_party"), obs[0])
+    if o.seller_type != "first_party":             # lo vende un tercero: para ti cuenta como NO disponible
+        o.availability = OUT_OF_STOCK
+    o.url = url
+    return o
 
 
 # =========================================================================== descubrimiento
