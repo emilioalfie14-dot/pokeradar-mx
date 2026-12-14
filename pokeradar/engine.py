@@ -88,6 +88,19 @@ class Engine:
              listing_id, alert_type, priority, message, url, dedupe, now_iso()))
         return True
 
+    def _already_alerted_cheaper(self, alert_type: str, lid: int, price: float, days: int = 7) -> bool:
+        """¿Ya se avisó (este tipo, este listado) a este precio o más bajo en los últimos días?
+        Evita repetir el aviso cuando la tienda sube y baja el precio una y otra vez (ej. Chedraui $370 ↔ $296)."""
+        since = (datetime.now(timezone.utc) - timedelta(days=days)).replace(microsecond=0).isoformat()
+        for (key,) in self.conn.execute("SELECT dedupe_key FROM alerts WHERE alert_type=? AND listing_id=? AND timestamp>=?",
+                                        (alert_type, lid, since)):
+            try:
+                if float(key.rsplit(":", 1)[1]) <= price + 0.5:
+                    return True
+            except (ValueError, IndexError):
+                continue
+        return False
+
     # ------------------------------------------------------------------ main
     def process(self, store_code: str, result: MonitorResult, *, bootstrap: bool | None = None) -> list[str]:
         """Procesa una corrida. En la primera corrida exitosa de una tienda (bootstrap) solo guarda estado
@@ -158,6 +171,8 @@ class Engine:
         msg = present.deal_html(title=obs.title, store=store_name, price=obs.price, ref=ref, ref_src=src,
                                 category=product["category"], preorder=obs.availability == "preorder",
                                 prev_price=prev if own_drop >= drop_pct else None)
+        if self._already_alerted_cheaper("DEAL", lid, obs.price):
+            return []
         if self._alert("DEAL", product=product, store_code=obs.store_code, listing_id=lid, priority=product["priority"],
                        message=msg, url=obs.url, dedupe=f"DEAL:{lid}:{obs.price}"):
             return ["DEAL"]
@@ -224,7 +239,9 @@ class Engine:
             updates["price"] = obs.price
             if not bootstrap and cur["price"]:
                 drop = (cur["price"] - obs.price) / cur["price"] * 100
-                if drop >= self.drop_pct:
+                # Solo si lo puedes comprar (agotado no avisa) y si no te avisamos ya a ese precio esta semana.
+                if drop >= self.drop_pct and obs.availability in BUYABLE \
+                        and not self._already_alerted_cheaper("PRICE_DROP", lid, obs.price):
                     if self._alert("PRICE_DROP", product=product, store_code=obs.store_code, listing_id=lid,
                                    priority=prio, message=self._msg("PRICE_DROP", obs, product, grade, old_price=cur["price"]),
                                    url=obs.url, dedupe=f"PRICE_DROP:{lid}:{obs.price}"):

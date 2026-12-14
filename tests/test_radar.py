@@ -658,3 +658,25 @@ def test_fastlane_vtex_uses_catalog_stock_not_page(monkeypatch):
     assert fastlane.check_page("chedraui", url, c, s).availability == OUT_OF_STOCK
     state["body"] = []
     assert fastlane.check_page("chedraui", url, c, s).availability == OUT_OF_STOCK
+
+
+def test_price_flapping_and_out_of_stock_do_not_repeat_price_drop(radar):
+    """Chedraui sube y baja el precio de un producto agotado ($370 ↔ $296): no debe avisar; y disponible, solo 1 vez."""
+    mk = lambda price, av: MonitorResult(observations=[Observation(
+        "juguetron", "ts", "https://www.juguetron.mx/ts/p", "Pokémon TCG Elite Trainer Box Tech", av, price,
+        seller_type="first_party")])
+    count = lambda: radar.conn.execute("SELECT COUNT(*) FROM alerts WHERE alert_type='PRICE_DROP'").fetchone()[0]
+    radar.engine.process("juguetron", mk(370.0, OUT_OF_STOCK), bootstrap=True)
+    for _ in range(3):
+        radar.engine.process("juguetron", mk(296.0, OUT_OF_STOCK))
+        radar.engine.process("juguetron", mk(370.0, OUT_OF_STOCK))
+    assert count() == 0                                   # agotado: nunca avisa baja de precio
+    for _ in range(2):
+        radar.engine.process("juguetron", mk(370.0, AVAILABLE))
+        radar.engine.process("juguetron", mk(370.0, AVAILABLE))
+    radar.conn.execute("UPDATE alerts SET timestamp='2020-01-01T00:00:00+00:00'")   # que expire el dedupe corto
+    for _ in range(3):
+        radar.engine.process("juguetron", mk(296.0, AVAILABLE))
+        radar.engine.process("juguetron", mk(370.0, AVAILABLE))
+        radar.conn.execute("UPDATE alerts SET timestamp=datetime('now','-2 hours') WHERE alert_type='PRICE_DROP'")
+    assert count() == 1                                   # disponible: un solo aviso a $296 en la semana
